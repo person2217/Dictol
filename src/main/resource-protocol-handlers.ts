@@ -353,7 +353,10 @@ export class DictionaryResourceProtocolHandlers {
     if (!entries.length) return textResponse('Entry not found', 404)
 
     const isPreview = new URL(request.url).searchParams.get('preview') === '1'
-    const entryContent = processEntryContent(renderHeadwordEntries(entries, headwords), dictionaryId)
+    const entryContent = processEntryContent(
+      renderHeadwordEntries(entries, headwords),
+      dictionaryId
+    )
     const response = stringResponse(
       request,
       createEntryDocument(entryContent, String(dictionaryId), dictionary.customCss, {

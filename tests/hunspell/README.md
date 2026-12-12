@@ -36,7 +36,7 @@ node --expose-gc tests/hunspell/verify.cjs \
   --libreoffice "$data_dir/dictionaries-$revision"
 ```
 
-Windows 上可以用 `curl.exe` 和 `tar.exe` 下载、解包，再用同一条 Node.js 命令传入 Windows 路径。
+Windows 上可以用 `curl.exe` 和 `tar.exe` 下载、解包到仅含 ASCII 字符的目录，再用同一条 Node.js 命令传入 Windows 路径。原生模块测试会另外检查中文文件名和目录。
 
 ## 重新获取官方参考结果
 

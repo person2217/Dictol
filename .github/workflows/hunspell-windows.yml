@@ -22,7 +22,7 @@ jobs:
       - name: Check all 99 official dictionaries against Hunspell 1.7.6
         run: |
           $revision = '79195b017e6d70151337856c59e7d13d311d6630'
-          $corpusDir = Join-Path $env:RUNNER_TEMP '官方词典'
+          $corpusDir = Join-Path $env:RUNNER_TEMP 'libreoffice-dictionaries'
           New-Item -ItemType Directory -Path $corpusDir | Out-Null
           curl.exe -fsSL --retry 3 "https://codeload.github.com/LibreOffice/dictionaries/tar.gz/$revision" -o "$corpusDir\dictionaries.tar.gz"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

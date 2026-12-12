@@ -27,7 +27,10 @@ import {
   downloadContextImage,
   readDictionaryContextImage
 } from '../lib/dictionary-context-image'
-import { matchDictionaryNoteHeadword, readDictionaryNoteLocation } from '../lib/dictionary-note-source'
+import {
+  matchDictionaryNoteHeadword,
+  readDictionaryNoteLocation
+} from '../lib/dictionary-note-source'
 import type {
   DictionaryAggregateRequest,
   DictionaryLookupRequest
@@ -203,11 +206,7 @@ export class DictionaryViewController extends BaseController {
   }
 
   copyText = async (event: IpcMainInvokeEvent, text: string): Promise<void> => {
-    if (
-      !this.acceptsViewSender(event.sender.id) ||
-      typeof text !== 'string' ||
-      !text
-    ) {
+    if (!this.acceptsViewSender(event.sender.id) || typeof text !== 'string' || !text) {
       return
     }
     await clipboard.writeText(text)
@@ -379,8 +378,8 @@ export class DictionaryViewController extends BaseController {
     const sourceDictionaryId =
       dictionaryId ??
       (point
-        ? suppliedDictionaryId ?? position.dictionaryId
-        : position.dictionaryId ?? suppliedDictionaryId)
+        ? (suppliedDictionaryId ?? position.dictionaryId)
+        : (position.dictionaryId ?? suppliedDictionaryId))
     let allowedHeadwords = headwords
     if (
       dictionaryId === undefined &&
@@ -509,15 +508,15 @@ export class DictionaryViewController extends BaseController {
         {
           label: '复制图片',
           click: () =>
-            void copyContextImageToClipboard(view.webContents, params).catch(
-              (error: unknown) => console.error('Failed to copy dictionary image', error)
+            void copyContextImageToClipboard(view.webContents, params).catch((error: unknown) =>
+              console.error('Failed to copy dictionary image', error)
             )
         },
         {
           label: '下载图片',
           click: () =>
-            void downloadContextImage(window, view.webContents, params).catch(
-              (error: unknown) => console.error('Failed to download dictionary image', error)
+            void downloadContextImage(window, view.webContents, params).catch((error: unknown) =>
+              console.error('Failed to download dictionary image', error)
             )
         },
         {

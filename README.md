@@ -89,7 +89,7 @@
 
 在「词典库 → Hunspell 词形还原」中添加 `.aff`，并在同一目录保留同名 `.dic`。如果使用 GoldenDict-ng 定制版生成的 `goldendict-morphology-bundle`，请选择 `.bundle.json` 清单，并保留它引用的规则文件。规则可随时停用或移除登记。移动规则文件后，请从新位置重新添加。
 
-输入 `стали` 等变形词时，Dictol 会在当前词典组里先显示原词命中，再显示能查到释义的词头，例如 `сталь` 和 `стать`。主窗口和划词弹窗均支持。可从 [LibreOffice 词典仓库](https://github.com/LibreOffice/dictionaries) 获取多语种规则，词库与释义由用户导入。
+输入 `стали` 等变形词时，Dictol 会在当前词典组里先显示原词命中，再显示能查到释义的词头，例如 `сталь` 和 `стать`。主窗口和划词弹窗均支持。用户可自行导入多语种规则与释义词典。[LibreOffice 多语种规则](https://github.com/LibreOffice/dictionaries)
 
 本功能使用 Hunspell 1.7.6，按 MPL 1.1 选项分发其库。[Hunspell 许可与源码来源](native/hunspell/licenses/NOTICE.md)
 
@@ -110,11 +110,11 @@
 ```bash
 nvm use            # Node 24+
 npm install
+npm run hunspell:build  # 在开发环境中启用 Hunspell
 npm run dev        # 启动开发模式（使用已构建的 .node 文件）
 npm run typecheck       # TypeScript 类型检查（node + web）
 npm run lint            # ESLint
 npm run native:build    # 编译当前平台的项目原生模块
-npm run hunspell:build  # 只编译 Hunspell 模块，供开发模式使用
 npm run build           # 类型检查 + electron-vite 构建
 npm run build:mac       # 打包 macOS
 npm run build:win       # 打包 Windows

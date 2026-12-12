@@ -16,7 +16,10 @@ import {
   downloadContextImage,
   readDictionaryContextImage
 } from '../lib/dictionary-context-image'
-import { matchDictionaryNoteHeadword, readDictionaryNoteLocation } from '../lib/dictionary-note-source'
+import {
+  matchDictionaryNoteHeadword,
+  readDictionaryNoteLocation
+} from '../lib/dictionary-note-source'
 import { createDictionaryNoteWithImages } from '../service/dictionary-note-image'
 import type { DictionaryNoteCreationResultEvent } from '../../shared/dictionary-note'
 import {
@@ -45,7 +48,10 @@ const EXPLANATION_MOVE_FRAME = 16
 
 type ExplanationSize = { width: number; height: number }
 type PendingExplanationLoading = { requestId: number; resolve: () => void }
-type ExplanationNoteContext = DictionaryEntryLocation & { url: string; view: WebContentsViewManager }
+type ExplanationNoteContext = DictionaryEntryLocation & {
+  url: string
+  view: WebContentsViewManager
+}
 
 export class SelectionExplanationAction {
   private anchor: SelectionAnchor | undefined
@@ -1069,13 +1075,7 @@ export class SelectionExplanationAction {
 
     try {
       if (version !== this.lookupVersion) return
-      await this.loadExplanationEntry(
-        match,
-        word,
-        version,
-        dictionaries,
-        false
-      )
+      await this.loadExplanationEntry(match, word, version, dictionaries, false)
     } catch (error) {
       if (version !== this.lookupVersion || isNavigationAborted(error)) return
       console.error('Failed to switch selection explanation dictionary', {
