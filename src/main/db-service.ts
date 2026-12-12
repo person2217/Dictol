@@ -1245,7 +1245,11 @@ export class DBService {
 
     const matchedDictionaries = scopedDictionaries
       .filter(({ id }) => result.dictionaries.has(id))
-      .sort((a, b) => Number(result.dictionaries.get(b.id)?.exact) - Number(result.dictionaries.get(a.id)?.exact))
+      .sort(
+        (a, b) =>
+          Number(result.dictionaries.get(b.id)?.exact) -
+          Number(result.dictionaries.get(a.id)?.exact)
+      )
     return {
       word: result.word,
       normalizedWord: result.normalizedWord,

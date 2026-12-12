@@ -10,7 +10,7 @@
 ## 范围
 
 - 采用固定版本的 Hunspell 库和与现有 Node-API 构建一致的三平台原生扩展。
-- 在词典库里添加和管理标准 `.aff/.dic`，兼容 GoldenDict-ng 规则清单。规则路径保存在应用配置中，MDX/DIDX 无需迁移。
+- 在词典库里添加和管理标准 `.aff/.dic`，兼容 GoldenDict-ng 定制版使用的 `goldendict-morphology-bundle` 清单。规则路径保存在应用配置中，MDX/DIDX 无需迁移。
 - 精确命中优先。保留有释义的其他词头，沿用当前词典组与查词入口。
 - 随项目记录实际依赖的许可证和 GoldenDict-ng 的接口参考来源。词典由用户导入。
 

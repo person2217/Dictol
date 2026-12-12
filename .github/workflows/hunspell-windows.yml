@@ -18,7 +18,7 @@ jobs:
       - name: Compile native Hunspell
         run: npm run hunspell:build
       - name: Run Hunspell and packaging regression tests
-        run: node --test tests/native/hunspell/binding.test.mjs tests/main/hunspell-engine.test.cjs tests/main/hunspell-lookup.test.cjs tests/main/hunspell-renderer.test.cjs tests/build/build-pipeline.test.mjs
+        run: node --test tests/native/hunspell/binding.test.mjs tests/main/hunspell-engine.test.cjs tests/main/hunspell-lookup.test.cjs tests/main/hunspell-renderer.test.cjs tests/main/hunspell-note-source.test.cjs tests/build/build-pipeline.test.mjs
       - name: Check all 99 official dictionaries against Hunspell 1.7.6
         run: |
           $revision = '79195b017e6d70151337856c59e7d13d311d6630'

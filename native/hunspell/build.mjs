@@ -30,7 +30,10 @@ const require = createRequire(import.meta.url)
 const nodeGyp = require.resolve('node-gyp/bin/node-gyp.js')
 const options = [`--arch=${arch}`, `--devdir=${join(packageRoot, 'target', 'node-gyp')}`]
 const nodeRoot = resolve(dirname(process.execPath), '..')
-if (process.platform === 'darwin' && existsSync(join(nodeRoot, 'include', 'node', 'node_api.h'))) {
+if (process.platform === 'win32') {
+  // Official Node builds can use LLVM LTO flags that MSVC cannot link.
+  options.push('--enable-lto=false', '--enable-thin-lto=false')
+} else if (existsSync(join(nodeRoot, 'include', 'node', 'node_api.h'))) {
   options.push(`--nodedir=${nodeRoot}`)
 }
 execFileSync(process.execPath, [nodeGyp, 'rebuild', ...options], {

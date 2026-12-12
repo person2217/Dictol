@@ -18,6 +18,7 @@ import {
   type DictionaryEntryLocation
 } from './dictionary-entry-url'
 import { createEntryDocument } from './entry-document'
+import { DICTIONARY_HEADWORD_ATTRIBUTE } from './lib/dictionary-note-source'
 import { processEntryContent } from './html-rewritter'
 import {
   DICTIONARY_SESSION_PARTITION,
@@ -597,7 +598,10 @@ function renderHeadwordEntries(
 ): string {
   if (!headwords?.length) return entries[0].html
   return entries
-    .map(({ word, html }) => `<section class="dictol-headword"><h2>${escapeHtml(word)}</h2>${html}</section>`)
+    .map(({ word, html }) => {
+      const sourceWord = escapeHtml(word)
+      return `<section class="dictol-headword" ${DICTIONARY_HEADWORD_ATTRIBUTE}="${sourceWord}"><h2>${sourceWord}</h2>${html}</section>`
+    })
     .join('')
 }
 

@@ -87,11 +87,13 @@
 
 ## Hunspell 词形还原
 
-在「词典库 → Hunspell 词形还原」中添加 `.aff`，并在同一目录保留同名 `.dic`。使用 GoldenDict-ng 组合包时请选择 `.bundle.json`，保留它引用的规则文件。规则可随时停用或移除登记。移动规则文件后，请从新位置重新添加。
+在「词典库 → Hunspell 词形还原」中添加 `.aff`，并在同一目录保留同名 `.dic`。如果使用 GoldenDict-ng 定制版生成的 `goldendict-morphology-bundle`，请选择 `.bundle.json` 清单，并保留它引用的规则文件。规则可随时停用或移除登记。移动规则文件后，请从新位置重新添加。
 
 输入 `стали` 等变形词时，Dictol 会在当前词典组里先显示原词命中，再显示能查到释义的词头，例如 `сталь` 和 `стать`。主窗口和划词弹窗均支持。可从 [LibreOffice 词典仓库](https://github.com/LibreOffice/dictionaries) 获取多语种规则，词库与释义由用户导入。
 
-本功能使用 [Hunspell 1.7.6](native/hunspell/licenses/NOTICE.md)，按 MPL 1.1 选项分发其库。查词行为参考 [GoldenDict-ng](https://github.com/xiaoyifang/goldendict-ng)，Dictol 的接入代码独立实现。GoldenDict-ng 采用 GNU GPL v3 或更新版本，许可副本见 [GoldenDict-ng LICENSE.txt](docs/licenses/goldendict-ng/LICENSE.txt)。
+本功能使用 Hunspell 1.7.6，按 MPL 1.1 选项分发其库。[Hunspell 许可与源码来源](native/hunspell/licenses/NOTICE.md)
+
+查词行为参考 GoldenDict-ng。Dictol 的接入代码独立实现。GoldenDict-ng 采用 GNU GPL v3 或更新版本。[GoldenDict-ng 上游声明](https://github.com/xiaoyifang/goldendict-ng/blob/ff67dcb361ce48c8811eff41bb8a019ab24b6195/README.md#license) · [许可副本](docs/licenses/goldendict-ng/LICENSE.txt)
 
 ## 技术栈
 

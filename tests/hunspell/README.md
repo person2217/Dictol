@@ -21,7 +21,7 @@
 
 ## 在 macOS 和 Windows 复跑
 
-使用 Node.js 24+ 和本机 C++ 构建工具。固定预期值由独立的官方动态库生成，复跑时直接使用项目构建的原生模块。`oracle-fixtures.jsonl` 包含相对文件名、摘要和样本，没有词典文件或用户目录。
+使用 `.nvmrc` 中指定的 Node.js 版本和本机 C++ 构建工具。固定预期值由独立的官方动态库生成，复跑时直接使用项目构建的原生模块。`oracle-fixtures.jsonl` 包含公开词典的相对文件名、摘要和样本。
 
 ```sh
 data_dir=/path/to/test-data

@@ -47,18 +47,22 @@ test('an exact hit and distinct headwords survive together in the selected dicti
   ])
   assert.equal(result.word, 'семью')
   assert.equal(result.normalizedWord, 'семью')
-  assert.deepEqual([...result.dictionaries], [
-    [8, { exact: true, headwords: ['семью', 'семья'] }],
-    [2, { exact: false, headwords: ['семь', 'семья'] }]
-  ])
+  assert.deepEqual(
+    [...result.dictionaries],
+    [
+      [8, { exact: true, headwords: ['семью', 'семья'] }],
+      [2, { exact: false, headwords: ['семь', 'семья'] }]
+    ]
+  )
 })
 
 test('a lookup by form preserves the query and every actual headword', async () => {
   const { lookupDictionaryHeadwords } = load('src/main/lookup-dictionary-headwords.ts')
-  const result = await lookupDictionaryHeadwords([makeIndex(8, ['сталь', 'стать'])], 'стали', async () => [
-    'сталь',
-    'стать'
-  ])
+  const result = await lookupDictionaryHeadwords(
+    [makeIndex(8, ['сталь', 'стать'])],
+    'стали',
+    async () => ['сталь', 'стать']
+  )
   assert.equal(result.word, 'стали')
   assert.deepEqual([...result.dictionaries], [[8, { exact: false, headwords: ['сталь', 'стать'] }]])
 })
@@ -73,7 +77,9 @@ test('the normal exact route keeps its match contract when no headword is added'
 })
 
 test('a single dictionary entry URL round-trips headwords and preserves the old exact URL', () => {
-  const { createDictionaryEntryUrl, parseDictionaryEntryUrl } = load('src/main/dictionary-entry-url.ts')
+  const { createDictionaryEntryUrl, parseDictionaryEntryUrl } = load(
+    'src/main/dictionary-entry-url.ts'
+  )
   const exact = createDictionaryEntryUrl(8, 'семью')
   assert.deepEqual(parseDictionaryEntryUrl(exact), { dictionaryId: 8, term: 'семью' })
   const url = createDictionaryEntryUrl(8, 'стали', { headwords: ['сталь', 'стать'], anchor: '#a' })

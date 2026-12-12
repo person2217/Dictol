@@ -27,7 +27,7 @@ export async function readHunspellSource(inputPath: string): Promise<HunspellSou
     throw new Error('请选择 Hunspell 的 .aff 或 .bundle.json 文件')
   const aff = await readHeader(path)
   if (aff.startsWith('# GD_MORPHOLOGY_BUNDLE 1')) {
-    throw new Error('这是 GoldenDict-ng 组合包的入口，请选择同目录的 .bundle.json 清单')
+    throw new Error('这是 Hunspell 组合包的入口，请选择同目录的 .bundle.json 清单')
   }
   const prefix = path.slice(0, -extension.length)
   const dicPath = await realpath(`${prefix}.dic`).catch((error: unknown) => {
@@ -60,7 +60,7 @@ async function readBundle(path: string): Promise<HunspellSource> {
     manifest.members.length === 0 ||
     manifest.members.length > 32
   ) {
-    throw new Error('无效的 GoldenDict-ng Hunspell 组合包清单')
+    throw new Error('无效的 Hunspell 组合包清单')
   }
   const folder = dirname(path)
   const members = await Promise.all(

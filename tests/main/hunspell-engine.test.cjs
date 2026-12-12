@@ -32,7 +32,13 @@ function fixture(t) {
   function add(name, aff, dic) {
     writeFileSync(path.join(directory, `${name}.aff`), aff)
     writeFileSync(path.join(directory, `${name}.dic`), dic)
-    return { name, aff: `${name}.aff`, dic: `${name}.dic`, aff_sha256: sha256(aff), dic_sha256: sha256(dic) }
+    return {
+      name,
+      aff: `${name}.aff`,
+      dic: `${name}.dic`,
+      aff_sha256: sha256(aff),
+      dic_sha256: sha256(dic)
+    }
   }
   return { directory, add }
 }
