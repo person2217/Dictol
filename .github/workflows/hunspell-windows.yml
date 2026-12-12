@@ -1,0 +1,47 @@
+name: Hunspell Windows validation
+on:
+  push:
+    branches: [hunspell-verification]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Compile native Hunspell
+        run: npm run hunspell:build
+      - name: Run Hunspell and packaging regression tests
+        run: node --test tests/native/hunspell/binding.test.mjs tests/main/hunspell-engine.test.cjs tests/main/hunspell-lookup.test.cjs tests/main/hunspell-renderer.test.cjs tests/build/build-pipeline.test.mjs
+      - name: Check all 99 official dictionaries against Hunspell 1.7.6
+        run: |
+          $revision = '79195b017e6d70151337856c59e7d13d311d6630'
+          $corpusDir = Join-Path $env:RUNNER_TEMP '官方词典'
+          New-Item -ItemType Directory -Path $corpusDir | Out-Null
+          curl.exe -fsSL --retry 3 "https://codeload.github.com/LibreOffice/dictionaries/tar.gz/$revision" -o "$corpusDir\dictionaries.tar.gz"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          tar.exe -xzf "$corpusDir\dictionaries.tar.gz" -C "$corpusDir"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --expose-gc tests/hunspell/verify.cjs --libreoffice "$corpusDir\dictionaries-$revision"
+      - name: Build the application
+        run: npm run build
+      - name: Assemble an unsigned Windows x64 application
+        run: node node_modules/electron-builder/cli.js --win --x64 --dir --publish never --config.win.forceCodeSigning=false --config.win.signExecutable=false
+      - name: Load the packaged Hunspell worker in Electron
+        run: |
+          $app = (Resolve-Path 'dist/win-unpacked').Path
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          $exe = Join-Path $app 'dictol.exe'
+          $archive = Join-Path $app 'resources/app.asar'
+          $smoke = (Resolve-Path 'tests/hunspell/packaged-worker.cjs').Path
+          node -e "const {spawnSync}=require('node:child_process'); const [bin,...args]=process.argv.slice(1); const result=spawnSync(bin,args,{stdio:'inherit'}); if(result.error) throw result.error; process.exit(result.status ?? 1)" "$exe" "$smoke" "$archive"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($file in @('COPYING.MPL','NOTICE.md')) {
+            if (-not (Test-Path (Join-Path $app ('resources/licenses/hunspell/' + $file)))) { throw "Missing packaged Hunspell license: $file" }
+          }

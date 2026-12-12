@@ -496,7 +496,7 @@ export class SelectionExplanationAction {
     ) {
       return null
     }
-    return { term: entry.term, dictionaryId: entry.dictionaryId, url }
+    return { term: entry.headwords?.[0] ?? entry.term, dictionaryId: entry.dictionaryId, url }
   }
 
   async createTextNote(excerpt: string): Promise<void> {
@@ -828,8 +828,7 @@ export class SelectionExplanationAction {
       })
       if (version !== this.lookupVersion) return
       await this.loadExplanationEntry(
-        firstMatch.dictionaryId,
-        firstMatch.dictionaryName,
+        firstMatch,
         normalizedWord,
         version,
         dictionaries,
@@ -1054,8 +1053,7 @@ export class SelectionExplanationAction {
     try {
       if (version !== this.lookupVersion) return
       await this.loadExplanationEntry(
-        match.dictionaryId,
-        match.dictionaryName,
+        match,
         word,
         version,
         dictionaries,
@@ -1097,8 +1095,7 @@ export class SelectionExplanationAction {
   }
 
   private async loadExplanationEntry(
-    dictionaryId: string,
-    dictionaryName: string,
+    { dictionaryId, dictionaryName, headwords }: DictionaryMatch,
     word: string,
     version: number,
     dictionaries: SelectionExplanationDictionary[],
@@ -1106,7 +1103,7 @@ export class SelectionExplanationAction {
     anchor?: string
   ): Promise<void> {
     const view = this.explanationView
-    const url = createDictionaryEntryUrl(dictionaryId, word, { anchor })
+    const url = createDictionaryEntryUrl(dictionaryId, word, { anchor, headwords })
     let shown = false
     const showLoadedEntry = (): void => {
       if (shown || version !== this.lookupVersion || view.webContents.getURL() !== url) return

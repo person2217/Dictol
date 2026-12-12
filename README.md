@@ -85,6 +85,14 @@
 </table>
 
 
+## Hunspell 词形还原
+
+在「词典库 → Hunspell 词形还原」中添加 `.aff`，并在同一目录保留同名 `.dic`。使用 GoldenDict-ng 组合包时请选择 `.bundle.json`，保留它引用的规则文件。规则可随时停用或移除登记。移动规则文件后，请从新位置重新添加。
+
+输入 `стали` 等变形词时，Dictol 会在当前词典组里先显示原词命中，再显示能查到释义的词头，例如 `сталь` 和 `стать`。主窗口和划词弹窗均支持。可从 [LibreOffice 词典仓库](https://github.com/LibreOffice/dictionaries) 获取多语种规则，词库与释义由用户导入。
+
+本功能使用 [Hunspell 1.7.6](native/hunspell/licenses/NOTICE.md)，按 MPL 1.1 选项分发其库。查词行为参考 [GoldenDict-ng](https://github.com/xiaoyifang/goldendict-ng)，Dictol 的接入代码独立实现。GoldenDict-ng 采用 GNU GPL v3 或更新版本，许可副本见 [GoldenDict-ng LICENSE.txt](docs/licenses/goldendict-ng/LICENSE.txt)。
+
 ## 技术栈
 
 | 层       | 技术                                                                                   |
@@ -104,6 +112,7 @@ npm run dev        # 启动开发模式（使用已构建的 .node 文件）
 npm run typecheck       # TypeScript 类型检查（node + web）
 npm run lint            # ESLint
 npm run native:build    # 编译当前平台的项目原生模块
+npm run hunspell:build  # 只编译 Hunspell 模块，供开发模式使用
 npm run build           # 类型检查 + electron-vite 构建
 npm run build:mac       # 打包 macOS
 npm run build:win       # 打包 Windows
@@ -116,7 +125,7 @@ npm run build:win       # 打包 Windows
 - [x] 整合 TTS 服务商
 - [x] 改善 OCR 识别效果
 - [x] 提供局域网 Web 服务共享
-- [ ] 支持 Hunspell
+- [x] 支持 Hunspell
 - [ ] 改善搜索候选词性能
 - [ ] 添加生词卡（包含笔记和摘抄例句）
 - [ ] 适配词典深色模式

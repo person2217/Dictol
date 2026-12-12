@@ -69,7 +69,7 @@ export class DictionaryViewController extends BaseController {
 
   show = async (
     event: IpcMainInvokeEvent,
-    target: { dictionaryId: string; term: string; anchor?: string }
+    target: { dictionaryId: string; term: string; anchor?: string; headwords?: string[] }
   ): Promise<void> => {
     if (!this.acceptsHostSender(event.sender.id)) return
     if (
@@ -81,7 +81,10 @@ export class DictionaryViewController extends BaseController {
       return
     this.navigationVersion += 1
     await this.showEntry(
-      createDictionaryEntryUrl(target.dictionaryId, target.term, { anchor: target.anchor })
+      createDictionaryEntryUrl(target.dictionaryId, target.term, {
+        anchor: target.anchor,
+        headwords: target.headwords
+      })
     )
   }
 
@@ -346,7 +349,7 @@ export class DictionaryViewController extends BaseController {
     if (!currentUrl) return null
     // 单词典模式下 term, dictionary id 在 url上
     const entry = parseDictionaryEntryUrl(currentUrl)
-    if (entry) return { term: entry.term, sourceDictionaryId: entry.dictionaryId }
+    if (entry) return { term: entry.headwords?.[0] ?? entry.term, sourceDictionaryId: entry.dictionaryId }
 
     // 聚合模式下，仅有term
     const aggregate = parseDictionaryAggregateUrl(currentUrl)
