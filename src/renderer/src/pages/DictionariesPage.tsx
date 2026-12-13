@@ -18,7 +18,6 @@ import {
   Pencil,
   Trash2,
   Upload,
-  Power,
   BookText,
   Search
 } from 'lucide-react'
@@ -32,6 +31,7 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
+import { Switch } from '@/components/ui/switch'
 import { Input } from '@/components/ui/input'
 import { DictionaryAvatar } from '@/components/DictionaryIcon'
 import { DictionaryInfoDialog } from '@/components/DictionaryInfoDialog'
@@ -327,9 +327,12 @@ export function DictionariesPage(): React.JSX.Element {
           {!isLoading && !isError && dictionaries.length === 0 && (
             <p className="bg-card px-4 py-5 text-sm text-muted-foreground">暂无词典。</p>
           )}
-          {!isLoading && !isError && dictionaries.length > 0 && visibleDictionaries.length === 0 && (
-            <p className="bg-card px-4 py-5 text-sm text-muted-foreground">未找到匹配的词典。</p>
-          )}
+          {!isLoading &&
+            !isError &&
+            dictionaries.length > 0 &&
+            visibleDictionaries.length === 0 && (
+              <p className="bg-card px-4 py-5 text-sm text-muted-foreground">未找到匹配的词典。</p>
+            )}
           {!isLoading && !isError && visibleDictionaries.length > 0 && (
             <ul className="divide-y divide-border">
               {visibleDictionaries.map((dictionary) => {
@@ -341,8 +344,8 @@ export function DictionariesPage(): React.JSX.Element {
                 return (
                   <li
                     key={dictionary.id}
-                    className={`flex min-h-16 items-center gap-3 bg-card px-4 py-3 transition-[background-color,opacity,filter] hover:bg-muted/40 ${
-                      !dictionary.enabled ? 'bg-muted/25 grayscale opacity-65' : ''
+                    className={`flex min-h-16 items-center gap-3 bg-card px-4 py-3 transition-[background-color,opacity] hover:bg-muted/40 ${
+                      !dictionary.enabled ? 'bg-muted/25' : ''
                     } ${draggedDictionaryId === dictionary.id ? 'opacity-45' : ''} ${
                       dropTarget?.id === dictionary.id
                         ? dropTarget.position === 'before'
@@ -378,58 +381,59 @@ export function DictionariesPage(): React.JSX.Element {
                       reorderDictionaries.mutate(nextOrder)
                     }}
                   >
-                    <button
-                      aria-label={`拖动排序 ${dictionary.name}`}
-                      className="flex size-8 shrink-0 cursor-grab items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
-                      disabled={reorderDictionaries.isPending}
-                      draggable={!reorderDictionaries.isPending}
-                      onDragEnd={finishDragging}
-                      onDragStart={(event) => {
-                        setDraggedDictionaryId(dictionary.id)
-                        setDropTarget(null)
-                        event.dataTransfer.effectAllowed = 'move'
-                        event.dataTransfer.setData('text/plain', dictionary.id)
-                      }}
-                      type="button"
+                    <div
+                      className={`flex min-w-0 flex-1 items-center gap-3 transition-[opacity,filter] ${
+                        !dictionary.enabled ? 'grayscale opacity-65' : ''
+                      }`}
                     >
-                      <GripVertical className="size-4" />
-                    </button>
-                    <DictionaryAvatar iconUrl={dictionary.iconUrl} name={dictionary.name} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <p className="truncate text-sm font-medium">{dictionary.name}</p>
+                      <button
+                        aria-label={`拖动排序 ${dictionary.name}`}
+                        className="flex size-8 shrink-0 cursor-grab items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
+                        disabled={reorderDictionaries.isPending}
+                        draggable={!reorderDictionaries.isPending}
+                        onDragEnd={finishDragging}
+                        onDragStart={(event) => {
+                          setDraggedDictionaryId(dictionary.id)
+                          setDropTarget(null)
+                          event.dataTransfer.effectAllowed = 'move'
+                          event.dataTransfer.setData('text/plain', dictionary.id)
+                        }}
+                        type="button"
+                      >
+                        <GripVertical className="size-4" />
+                      </button>
+                      <DictionaryAvatar iconUrl={dictionary.iconUrl} name={dictionary.name} />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <p className="truncate text-sm font-medium">{dictionary.name}</p>
 
-                        <span
-                          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${status.className}`}
-                        >
-                          <StatusIcon
-                            className={`size-3.5 ${dictionary.status === 'importing' ? 'animate-spin' : ''}`}
-                          />
-                          {status.label}
-                        </span>
-                        {!dictionary.enabled && (
-                          <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                            已禁用
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        <span className="shrink-0 rounded-full pr-3 py-0.5 text-xs text-muted-foreground">
-                          {dictionary.recordCount
-                            ? `${formatRecordCount(dictionary.recordCount)} 个词条`
-                            : dictionary.status === 'importing'
-                              ? '正在建立索引'
-                              : '尚无词条统计'}
-                        </span>
-                        {dictionary.external && (
                           <span
-                            className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                            title={dictionary.dictPath ?? undefined}
+                            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${status.className}`}
                           >
-                            外部文件
+                            <StatusIcon
+                              className={`size-3.5 ${dictionary.status === 'importing' ? 'animate-spin' : ''}`}
+                            />
+                            {status.label}
                           </span>
-                        )}
-                      </p>
+                        </div>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          <span className="shrink-0 rounded-full pr-3 py-0.5 text-xs text-muted-foreground">
+                            {dictionary.recordCount
+                              ? `${formatRecordCount(dictionary.recordCount)} 个词条`
+                              : dictionary.status === 'importing'
+                                ? '正在建立索引'
+                                : '尚无词条统计'}
+                          </span>
+                          {dictionary.external && (
+                            <span
+                              className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                              title={dictionary.dictPath ?? undefined}
+                            >
+                              外部文件
+                            </span>
+                          )}
+                        </p>
+                      </div>
                     </div>
                     <Button
                       aria-label={`修改词典名称 ${dictionary.name}`}
@@ -444,26 +448,20 @@ export function DictionariesPage(): React.JSX.Element {
                     >
                       <Pencil />
                     </Button>
-                    <Button
-                      aria-label={`编辑自定义 CSS ${dictionary.name}`}
-                      className={`shrink-0 ${dictionary.customCss ? 'text-primary' : 'text-muted-foreground'}`}
-                      disabled={dictionary.status !== 'ready' || openingCustomCssId !== null}
-                      onClick={() => {
-                        void openCustomCssEditor(dictionary.id, dictionary.name)
-                      }}
-                      size="icon"
-                      title={
-                        openingCustomCssId === dictionary.id ? '正在打开 CSS 编辑器…' : '自定义 CSS'
+                    <Switch
+                      aria-label={`启用词典 ${dictionary.name}`}
+                      checked={dictionary.enabled}
+                      disabled={
+                        dictionary.status !== 'ready' ||
+                        deleteDictionary.isPending ||
+                        (updateDictionaryEnabled.isPending &&
+                          updateDictionaryEnabled.variables?.dictionaryId === dictionary.id)
                       }
-                      type="button"
-                      variant="ghost"
-                    >
-                      {openingCustomCssId === dictionary.id ? (
-                        <LoaderCircle className="animate-spin" />
-                      ) : (
-                        <Code2 />
-                      )}
-                    </Button>
+                      onCheckedChange={(enabled) => {
+                        updateDictionaryEnabled.mutate({ dictionaryId: dictionary.id, enabled })
+                      }}
+                      title={dictionary.enabled ? '禁用' : '启用'}
+                    />
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button
@@ -479,24 +477,6 @@ export function DictionariesPage(): React.JSX.Element {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-40">
-                        <DropdownMenuItem
-                          className="text-sm"
-                          disabled={
-                            dictionary.status !== 'ready' ||
-                            (updateDictionaryEnabled.isPending &&
-                              updateDictionaryEnabled.variables?.dictionaryId === dictionary.id)
-                          }
-                          onClick={() => {
-                            updateDictionaryEnabled.mutate({
-                              dictionaryId: dictionary.id,
-                              enabled: !dictionary.enabled
-                            })
-                          }}
-                        >
-                          <Power className="size-3.5" />
-                          {dictionary.enabled ? '禁用' : '启用'}
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
                         <DropdownMenuItem
                           className="text-sm"
                           onClick={() => {
@@ -533,6 +513,25 @@ export function DictionariesPage(): React.JSX.Element {
                         >
                           <FolderOpen className="size-3.5" />
                           打开所在目录
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          className="text-sm"
+                          disabled={dictionary.status !== 'ready' || openingCustomCssId !== null}
+                          onClick={() => {
+                            void openCustomCssEditor(dictionary.id, dictionary.name)
+                          }}
+                        >
+                          {openingCustomCssId === dictionary.id ? (
+                            <LoaderCircle className="size-3.5 animate-spin" />
+                          ) : (
+                            <Code2
+                              className={
+                                dictionary.customCss ? 'size-3.5 text-primary' : 'size-3.5'
+                              }
+                            />
+                          )}
+                          自定义 CSS
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
