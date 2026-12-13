@@ -162,7 +162,7 @@ export const CompactTitleBarSearch = (): React.JSX.Element => {
       if (
         currentSuggestion &&
         !isFetching &&
-        normalizedSubmittedQuery.toLowerCase() === normalizedQuery.toLowerCase()
+        normalizedSubmittedQuery.toLowerCase() === debouncedQuery.toLowerCase()
       ) {
         openWord(currentSuggestion.word)
         return
@@ -171,9 +171,14 @@ export const CompactTitleBarSearch = (): React.JSX.Element => {
       const first = await window.dictol.entries
         .search(normalizedSubmittedQuery, 1, activeScopeId)
         .then((items) => items[0])
-      if (first) openWord(first.word)
+      if (
+        popoverOpenRef.current &&
+        useAppStore.getState().searchQuery.trim() === normalizedSubmittedQuery
+      ) {
+        openWord(first?.word ?? normalizedSubmittedQuery)
+      }
     },
-    [activeScopeId, isFetching, normalizedQuery, openWord, suggestions]
+    [activeScopeId, debouncedQuery, isFetching, openWord, suggestions]
   )
 
   useEffect(() => window.dictol.searchPopover.onSelect(openWord), [openWord])
