@@ -22,6 +22,11 @@ contextBridge.exposeInMainWorld(
     tts: createTtsPlayback(),
     nativeRoundedWindow: process.platform === 'darwin',
     chromeMaterial: getSelectionSurfaceChromeMaterial(process.platform, process.getSystemVersion()),
+    onHide: (callback: () => void): (() => void) => {
+      const listener = (): void => callback()
+      ipcRenderer.on('selection-explanation:hide', listener)
+      return () => ipcRenderer.removeListener('selection-explanation:hide', listener)
+    },
     onUpdate: (callback: Subscriber): (() => void) => {
       subscribers.add(callback)
       if (latestPayload) callback(latestPayload)

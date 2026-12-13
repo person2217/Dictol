@@ -104,9 +104,7 @@ export class SelectionExplanationAction {
     if (!this.isLookupCurrent(version) || !isSelectionCurrent()) return
     this.setAnchor(anchor, { animate: false })
     if (mode === 'dictionary') {
-      await this.showExplanation(normalizedWord, undefined, undefined, true, selection, {
-        resolvedGroup: group
-      })
+      await this.showExplanation(normalizedWord, undefined, undefined, true, selection, group)
     } else if (mode === 'ai') {
       this.lookupContext = selection
       this.showAiExplanation(normalizedWord, true)
@@ -325,9 +323,7 @@ export class SelectionExplanationAction {
     const dictionary = this.dictionaryPayload
     if (!dictionary) {
       if (payload.canReturnToDictionary) {
-        void this.showExplanation(payload.word, undefined, undefined, false, this.lookupContext, {
-          pronounceLookup: !payload.autoPronounce
-        })
+        void this.showExplanation(payload.word, undefined, undefined, false, this.lookupContext)
       }
       return
     }
@@ -631,6 +627,7 @@ export class SelectionExplanationAction {
     window.on('resize', () => this.rememberExplanationSize(window))
     window.on('will-move', () => this.cancelExplanationMove())
     window.on('hide', () => {
+      window.webContents.send('selection-explanation:hide')
       this.cancelExplanationMove()
       this.runtime.windowManager.hideOcrHighlight()
       this.onVisibilityChange?.()
@@ -750,10 +747,7 @@ export class SelectionExplanationAction {
     anchor?: string,
     positionWindow = true,
     context?: OcrSelection,
-    {
-      resolvedGroup,
-      pronounceLookup = true
-    }: { resolvedGroup?: DictionaryEntryGroup; pronounceLookup?: boolean } = {}
+    resolvedGroup?: DictionaryEntryGroup
   ): Promise<void> {
     const normalizedWord = word.trim()
     if (!normalizedWord || normalizedWord.length > SELECTION_EXPLANATION_MAX_WORD_LENGTH) return
@@ -843,8 +837,7 @@ export class SelectionExplanationAction {
         version,
         dictionaries,
         true,
-        anchor,
-        pronounceLookup
+        anchor
       )
     } catch (error) {
       if (version !== this.lookupVersion || isNavigationAborted(error)) return
@@ -1119,8 +1112,7 @@ export class SelectionExplanationAction {
     version: number,
     dictionaries: SelectionExplanationDictionary[],
     recordQuery: boolean,
-    anchor?: string,
-    pronounceLookup = recordQuery
+    anchor?: string
   ): Promise<void> {
     const view = this.explanationView
     const url = createDictionaryEntryUrl(dictionaryId, word, { anchor })
@@ -1138,7 +1130,7 @@ export class SelectionExplanationAction {
           activeDictionaryId: dictionaryId,
           state: 'content'
         },
-        pronounceLookup
+        recordQuery
       )
       view.show()
       this.loadedExplanationDictionaryId = dictionaryId

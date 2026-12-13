@@ -10,6 +10,7 @@ import { useDictionaryLookup } from '@/hooks/use-dictionary-entries'
 import { useDictionarySearchGroups } from '@/hooks/use-dictionary-entries'
 import { useDictionarySearchScope } from '@/hooks/use-dictionary-search-scope'
 import { useRecordQueryHistory } from '@/hooks/use-query-history'
+import { useAutoPronounce } from '@/hooks/use-auto-pronounce'
 import { useTtsConfig } from '@/hooks/use-tts-config'
 import { useAppStore } from '@/stores/app-store'
 import { useAiLookupConfig } from '@/hooks/use-ai-lookup'
@@ -35,7 +36,6 @@ export function SearchResultPage(): React.JSX.Element {
   const { scopeId: groupId } = useDictionarySearchScope(searchScopes)
   const dictionaryLayout = useAppStore((state) => state.dictionaryLayout)
   const recordedPathname = useRef<string | null>(null)
-  const pronouncedLookup = useRef(false)
   const {
     data: group,
     isLoading,
@@ -67,17 +67,11 @@ export function SearchResultPage(): React.JSX.Element {
     })
   }, [group, isPlaceholderData, location.pathname, recordQueryHistory])
 
-  useEffect(() => {
-    pronouncedLookup.current = false
-  }, [location.pathname])
-
-  useEffect(() => {
-    if (!autoPronounce || !pronunciationWord || pronouncedLookup.current) return
-    pronouncedLookup.current = true
-    return window.dictol.tts.speak(pronunciationWord, (state, message) => {
-      if (state === 'error') console.warn('Failed to pronounce lookup word', message)
-    })
-  }, [autoPronounce, location.pathname, pronunciationWord])
+  useAutoPronounce(
+    window.dictol.tts,
+    pronunciationWord ?? normalizedTerm,
+    Boolean(autoPronounce && pronunciationWord)
+  )
 
   useEffect(() => {
     if (!group || isPlaceholderData || group.dictionaries.length === 0) {

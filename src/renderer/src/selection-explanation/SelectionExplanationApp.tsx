@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 
+import { resetAutoPronounce, useAutoPronounce } from '@/hooks/use-auto-pronounce'
 import { useAppChrome } from '@/hooks/use-app-chrome'
 import type { SelectionExplanationPayload } from '../../../shared/selection-explanation'
 import type { TtsPlayback } from '../../../shared/tts'
@@ -14,6 +15,7 @@ declare global {
       tts: TtsPlayback
       nativeRoundedWindow: boolean
       chromeMaterial: SelectionSurfaceChromeMaterial
+      onHide: (callback: () => void) => () => void
       onUpdate: (callback: (payload: SelectionExplanationPayload) => void) => () => void
       loadingReady: (requestId: number) => void
       lookupWord: (word: string) => void
@@ -44,13 +46,13 @@ export function SelectionExplanationApp(): React.JSX.Element {
 
   const [payload, setPayload] = useState(initialPayload)
   useEffect(() => window.dictolSelectionExplanation.onUpdate(setPayload), [])
-  const { autoPronounce, requestId, word } = payload
-  useEffect(() => {
-    if (!autoPronounce) return
-    return window.dictolSelectionExplanation.tts.speak(word, (state, message) => {
-      if (state === 'error') console.warn('Failed to pronounce lookup word', message)
-    })
-  }, [autoPronounce, requestId, word])
+  useEffect(() => window.dictolSelectionExplanation.onHide(resetAutoPronounce), [])
+  useAutoPronounce(
+    window.dictolSelectionExplanation.tts,
+    payload.word,
+    payload.autoPronounce,
+    payload.requestId
+  )
 
   return (
     <div

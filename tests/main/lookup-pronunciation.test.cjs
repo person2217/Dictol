@@ -25,6 +25,64 @@ function load(entry, globals) {
   return module.exports
 }
 
+function createRenderer() {
+  const { useAutoPronounce, resetAutoPronounce } = load(
+    'src/renderer/src/hooks/use-auto-pronounce.ts',
+    {
+      require: (id) => (id === 'react' ? { useEffect: (effect) => effect() } : require(id))
+    }
+  )
+  const spoken = []
+  const canceled = []
+  const tts = {
+    speak(word) {
+      spoken.push(word)
+      return () => canceled.push(word)
+    }
+  }
+  return {
+    spoken,
+    canceled,
+    resetAutoPronounce,
+    render: ({ word, autoPronounce, requestId }) =>
+      useAutoPronounce(tts, word, autoPronounce, requestId)
+  }
+}
+
+test('route remounts keep pronunciation history and popup hide resets only the popup', () => {
+  const main = createRenderer()
+  const popup = createRenderer()
+  const apple = { word: 'apple', autoPronounce: true }
+  main.render(apple)
+  popup.render(apple)
+  popup.resetAutoPronounce()
+  popup.render(apple)
+  main.render({ ...apple, autoPronounce: false })
+  main.render(apple)
+  assert.deepEqual(main.spoken, ['apple'])
+  assert.deepEqual(main.canceled, [])
+  assert.deepEqual(popup.spoken, ['apple', 'apple'])
+  assert.deepEqual(popup.canceled, ['apple'])
+  main.render({ word: 'pear', autoPronounce: false })
+  assert.deepEqual(main.canceled, ['apple'])
+  main.render({ word: 'pear', autoPronounce: true })
+  main.render(apple)
+  assert.deepEqual(main.spoken, ['apple', 'pear', 'apple'])
+})
+
+test('context AI and dictionary return do not replay or interrupt the same word', async () => {
+  const { action, lookup, requests, updates } = createPopupFixture()
+  await lookup()
+  action.showContextLookup(updates.at(-1).requestId)
+  requests[0].resolve({ wordMeaning: '苹果' })
+  await nextTurn()
+  action.returnToDictionary(updates.at(-1).requestId)
+  const renderer = createRenderer()
+  updates.forEach(renderer.render)
+  assert.deepEqual(renderer.spoken, ['apple'])
+  assert.deepEqual(renderer.canceled, [])
+})
+
 function deferred() {
   let resolve, reject
   const promise = new Promise((yes, no) => {
@@ -353,10 +411,7 @@ test('returning to an uncached dictionary after ordinary AI keeps the lookup sil
   assert.deepEqual(entryLoads, ['1/apple', '1/pear'])
   assert.deepEqual(searchedWords, ['apple', 'pear'])
   assert.deepEqual(recordedWords, ['apple', 'pear'])
-  assert.deepEqual(
-    updates
-      .filter(({ word, autoPronounce }) => word === 'pear' && autoPronounce)
-      .map(({ mode }) => mode),
-    ['ai']
-  )
+  const renderer = createRenderer()
+  updates.forEach(renderer.render)
+  assert.deepEqual(renderer.spoken, ['apple', 'pear'])
 })
