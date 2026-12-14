@@ -1,5 +1,4 @@
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
-
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const Module = require('node:module')
@@ -113,6 +112,36 @@ test('single Latin words use the supported Latin languages and sentences keep th
 
   assert.equal(detectLanguage('Hola, ¿cómo estás hoy?', ['en', 'zh']), 'es')
   assert.equal(detectLanguage('Привет, как дела?', ['en', 'zh']), 'ru')
+})
+
+test('system speech distinguishes script clues from ambiguous short words', async () => {
+  const { matchTtsLanguage } = loadBundle(
+    (await languageBundle).outputFiles[0].text,
+    path.join(root, 'src/main/translation/language.ts')
+  )
+  for (const word of ['Здравствуйте!', 'дом', 'объект', 'подъезд', 'сло́во', 'пальто']) {
+    const match = matchTtsLanguage(word, ['de', 'en'])
+    assert.deepEqual(match, ['ru'], word)
+  }
+  for (const [text, expected] of [
+    ['مرحبا', 'ar'],
+    ['हिन्दी', 'hi'],
+    ['東京タワー', 'ja'],
+    ['今天天气很好', 'zh'],
+    ['안녕하세요', 'ko'],
+    ['Use 微信 to pay', 'en'],
+    ['Bonjour le monde', 'fr']
+  ]) {
+    const match = matchTtsLanguage(text, ['en', 'de'])
+    assert.ok(match.includes(expected), text)
+  }
+  assert.deepEqual(matchTtsLanguage('先生', ['ja', 'zh']), ['ja', 'zh'])
+  assert.deepEqual(matchTtsLanguage('先生', ['en', 'ja']), ['ja', 'zh'])
+  assert.deepEqual(matchTtsLanguage('Це українська мова, сьогодні гарна погода.', ['ru', 'en']), [])
+  assert.deepEqual(matchTtsLanguage('Dit is een Nederlandse zin over het weer.', ['en', 'de']), [])
+  assert.deepEqual(matchTtsLanguage('2026', ['fr', 'ko']), ['fr', 'ko'])
+  assert.equal(matchTtsLanguage('Gift', ['de', 'en'])[0], 'de')
+  assert.equal(matchTtsLanguage('Gift', ['en', 'de'])[0], 'en')
 })
 
 test('detectLanguage & resolveTargetLanguage: zh/de, en/zh, ja/en and non-6 languages', async () => {
