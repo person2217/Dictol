@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
 const path = require('node:path')
 
 // This package is imported by shared window-management code on Windows too.

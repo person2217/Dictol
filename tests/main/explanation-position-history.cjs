@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
 // Compare historical lookup positioning with isolated real Electron windows.
 const { app, screen } = require('electron')
 const { execFileSync } = require('node:child_process')

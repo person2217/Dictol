@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
 const assert = require('node:assert/strict')
 const { writeFileSync } = require('node:fs')
 const { performance } = require('node:perf_hooks')

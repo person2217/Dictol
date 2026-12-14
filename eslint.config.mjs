@@ -19,6 +19,14 @@ export default defineConfig(
     ]
   },
   tseslint.configs.recommended,
+  {
+    files: ['**/*.cjs', 'native/*/*.js'],
+    languageOptions: { sourceType: 'commonjs' },
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
+      '@typescript-eslint/explicit-function-return-type': 'off'
+    }
+  },
   eslintPluginReact.configs.flat.recommended,
   eslintPluginReact.configs.flat['jsx-runtime'],
   {

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports */
 // Run in a macOS desktop session with input monitoring permission.
 const assert = require('node:assert/strict')
 const { spawnSync } = require('node:child_process')
