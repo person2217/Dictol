@@ -486,12 +486,17 @@ export class SelectionToolbarController extends BaseController {
       this.mouseWheelUnsubscribe = undefined
     }
 
-    if (toolbarOrLookupActive || this.explanation.isVisible || this.translation.isVisible) {
-      this.globalMouseDownUnsubscribe ??= selectionHook.onMouseDown(this.handleGlobalMouseDown)
+    const needsMouseDown =
+      toolbarOrLookupActive || this.explanation.isVisible || this.translation.isVisible
+    if (needsMouseDown === Boolean(this.globalMouseDownUnsubscribe)) return
+
+    if (needsMouseDown) {
+      this.globalMouseDownUnsubscribe = selectionHook.onMouseDown(this.handleGlobalMouseDown)
     } else {
       this.globalMouseDownUnsubscribe?.()
       this.globalMouseDownUnsubscribe = undefined
     }
+    this.runtime.refreshSelectionHook()
   }
 
   private positionToolbar(
