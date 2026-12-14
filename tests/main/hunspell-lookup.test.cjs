@@ -43,6 +43,67 @@ function makeIndex(dictionaryId, terms) {
   }
 }
 
+test('candidates keep spelling, real base forms, whole-word phrases, prefixes and loose matches in order', async () => {
+  const { searchDictionaryCandidates } = load('src/main/lookup-dictionary-headwords.ts')
+  const indexes = [makeIndex(8, ['went', 'go']), makeIndex(2, ['Go', 'walk'])]
+  const suggestions = [
+    ['went', 'exact'],
+    ['-went', 'loose'],
+    ['wente', 'prefix'],
+    ['went by', 'prefix'],
+    ['went at', 'prefix']
+  ]
+  indexes[0].index.normalCandidates = async () =>
+    suggestions.map(([keyText, matchKind], i) => ({
+      keyText,
+      normalizedKey: keyText,
+      keyOrdinal: BigInt(i),
+      matchKind
+    }))
+  indexes[1].index.normalCandidates = async () => []
+  const resolve = async () => ['went', 'go', 'GO', 'missing', 'walk']
+  const results = await searchDictionaryCandidates(indexes, 'went', 50, resolve)
+  assert.deepEqual(
+    results.map((m) => m.keyText),
+    ['went', 'go', 'walk', 'went at', 'went by', 'wente', '-went']
+  )
+  assert.deepEqual(
+    results.filter((m) => m.isBaseForm).map((m) => m.dictionaryIds),
+    [[8, 2], [2]]
+  )
+  assert.deepEqual(
+    (await searchDictionaryCandidates(indexes, 'went', 1, resolve)).map((m) => m.keyText),
+    ['went']
+  )
+  assert.deepEqual(
+    (await searchDictionaryCandidates(indexes, 'went', 50, async () => [])).map((m) => m.keyText),
+    ['went', '-went', 'wente', 'went at', 'went by']
+  )
+})
+
+test('a real base form overrides fuzzy or prefix suggestions and cancelled searches discard late forms', async () => {
+  const { searchDictionaryCandidates } = load('src/main/lookup-dictionary-headwords.ts')
+  const dictionary = makeIndex(8, ['go'])
+  dictionary.index.normalCandidates = async () => []
+  dictionary.index.fuzzy = async () => [
+    { keyText: 'want', normalizedKey: 'want', matchKind: 'fuzzy', distance: 1 }
+  ]
+  const resolve = async () => ['go']
+  assert.deepEqual(
+    (await searchDictionaryCandidates([dictionary], 'went', 1, resolve)).map((m) => m.keyText),
+    ['go']
+  )
+  dictionary.index.wildcard = async () => []
+  assert.deepEqual(await searchDictionaryCandidates([dictionary], 'w*', 10, assert.fail), [])
+  const controller = new AbortController()
+  dictionary.index.exact = assert.fail
+  const search = searchDictionaryCandidates([dictionary], 'went', 1, resolve, {
+    signal: controller.signal
+  })
+  controller.abort()
+  assert.deepEqual(await search, [])
+})
+
 test('an exact hit and distinct headwords survive together in the selected dictionaries', async () => {
   const { lookupDictionaryHeadwords } = load('src/main/lookup-dictionary-headwords.ts')
   const indexes = [makeIndex(8, ['семью', 'семья']), makeIndex(2, ['семь', 'семья'])]

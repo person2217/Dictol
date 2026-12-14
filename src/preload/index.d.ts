@@ -253,6 +253,7 @@ declare global {
             word: string
             normalizedWord: string
             dictionaryIds: string[]
+            isBaseForm?: boolean
           }[]
         >
         cancelSearch: (requestId: string) => void

@@ -21,7 +21,7 @@ import type {
   DictionaryNoteWordGroupSearchResult
 } from '../shared/dictionary-note'
 import type { BuiltInLexiconEntry } from './built-in-lexicon-service'
-import { DidxQueryService, withDidxAbortSignal } from './didx-query-service'
+import { withDidxAbortSignal } from './didx-query-service'
 import { DictionaryIndexInitializationError } from './dictionary-index-manager'
 import type { DictolDatabase } from './db/drizzle'
 import { getDatabasePath, getDictionaryIndexRoot } from './db/paths'
@@ -50,7 +50,11 @@ import {
 } from './db/repository/wordbook-repository'
 import { WordbookTagRepository } from './db/repository/wordbook-tag-repository'
 import { createDictionaryAssetUrl } from './dictionary-entry-url'
-import { lookupDictionaryHeadwords, type ResolveBaseForms } from './lookup-dictionary-headwords'
+import {
+  lookupDictionaryHeadwords,
+  searchDictionaryCandidates,
+  type ResolveBaseForms
+} from './lookup-dictionary-headwords'
 
 export type DictionaryStatus = 'pending' | 'importing' | 'ready' | 'error'
 
@@ -137,6 +141,7 @@ export type DictionarySearchResult = {
   word: string
   normalizedWord: string
   dictionaryIds: string[]
+  isBaseForm?: boolean
 }
 
 export type DictionarySearchGroup = {
@@ -1215,16 +1220,16 @@ export class DBService {
 
     const { indexes } = await this.acquireScopedSearchDictionaries(groupId, onUnavailable)
     if (indexes.length === 0 || signal?.aborted) return []
-    const service = new DidxQueryService(indexes)
     return withDidxAbortSignal(
       signal,
       () => new DidxCancelToken(),
-      (options) => service.candidate(query, limit, options)
+      (options) => searchDictionaryCandidates(indexes, query, limit, this.resolveBaseForms, options)
     ).then((matches) =>
       matches.map((match) => ({
         word: match.keyText,
         normalizedWord: match.normalizedKey,
-        dictionaryIds: match.dictionaryIds.map(String)
+        dictionaryIds: match.dictionaryIds.map(String),
+        ...(match.isBaseForm ? { isBaseForm: true } : {})
       }))
     )
   }

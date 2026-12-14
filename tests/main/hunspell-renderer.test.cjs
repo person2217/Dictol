@@ -104,11 +104,12 @@ test('rule changes invalidate the registered rules and cached dictionary lookups
   for (const { mutate, expected } of operations) {
     client.setQueryData(hunspellKey, [...registered])
     client.setQueryData(lookupKey, null)
+    client.setQueryData(prefixKey, [])
     await mutate()
     assert.deepEqual(registered, expected)
     assert.equal(client.getQueryState(hunspellKey).isInvalidated, true)
     assert.equal(client.getQueryState(lookupKey).isInvalidated, true)
-    assert.equal(client.getQueryState(prefixKey).isInvalidated, false)
+    assert.equal(client.getQueryState(prefixKey).isInvalidated, true)
   }
 })
 

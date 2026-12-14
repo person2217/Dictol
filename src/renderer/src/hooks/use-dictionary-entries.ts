@@ -32,7 +32,7 @@ export function useDictionarySearch(
 ): UseQueryResult<DictionarySearchResult[], Error> {
   const normalizedPrefix = prefix.trim()
   return useQuery({
-    queryKey: ['dictionary-entries', 'prefix', normalizedPrefix.toLowerCase(), limit, groupId],
+    queryKey: ['dictionary-entries', 'prefix', normalizedPrefix, limit, groupId],
     queryFn: ({ signal }) => {
       const requestId = `search-${++nextDictionarySearchRequestId}`
       const onAbort = (): void => {

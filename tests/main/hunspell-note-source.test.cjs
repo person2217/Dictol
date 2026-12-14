@@ -96,6 +96,27 @@ test('entry documents expose escaped source headwords only when showing distinct
   )
 })
 
+test('resolved MDX links only suppress duplicate records in the same dictionary document', async () => {
+  const { MdictResourceManager } = load('src/main/mdict-resource-manager.ts')
+  const manager = new MdictResourceManager({})
+  manager.acquire = async () => ({
+    readIndexRecords: async (records) =>
+      records.map((record) => (record === '@@@LINK=go' ? 'go definition' : record))
+  })
+  const seen = new Set()
+  const original = await manager.getEntryByLocators(8, 'went', ['past tense', '@@@LINK=go'], seen)
+  assert.match(original.html, /past tense.*go definition/)
+  assert.equal(await manager.getEntryByLocators(8, 'go', ['go definition'], seen), null)
+  const partial = await manager.getEntryByLocators(
+    8,
+    'going',
+    ['go definition', 'extra', 'extra'],
+    seen
+  )
+  assert.equal(partial.html, 'extra')
+  assert.equal((await manager.getEntryByLocators(8, 'go', ['go definition'])).html, 'go definition')
+})
+
 function noteFixture() {
   const notes = new EventEmitter()
   const db = {

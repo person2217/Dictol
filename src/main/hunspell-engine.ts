@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
+import { createReadStream, readFileSync } from 'node:fs'
 import { open, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { Hunspell } from '@dictol/hunspell-native'
@@ -159,9 +159,22 @@ async function readHeader(filePath: string): Promise<string> {
   }
 }
 
+function parseStem(fields: string[]): string | undefined {
+  const index = fields.findIndex((field) => field.startsWith('st:'))
+  if (index === -1) return
+  const parts = [fields[index].slice(3)]
+  for (const field of fields.slice(index + 1)) {
+    if (!isHunspellWord(field)) break
+    parts.push(field)
+  }
+  return parts.join(' ')
+}
+
 export class HunspellRule {
   private readonly engine: Hunspell
   private readonly codec: string
+  private readonly mappings = new Map<string, string[]>()
+  private readonly phrases = new Set<string>()
   readonly encoding: string
 
   constructor(affPath: string, dicPath: string) {
@@ -171,6 +184,33 @@ export class HunspellRule {
     if (!iconv.encodingExists(this.codec)) {
       throw new Error(`不支持 Hunspell 词典字符编码 ${this.encoding}`)
     }
+    this.readMappings(dicPath)
+  }
+
+  private readMappings(dicPath: string): void {
+    // Hunspell skips a flagless homonym after the first dictionary entry.
+    // Keep its explicit st: field, leaving all flag handling to the native engine.
+    const bytes = readFileSync(dicPath)
+    if (!bytes.includes('st:')) return
+    const text = iconv.decode(bytes, this.codec)
+    for (const [line] of text.matchAll(/^[^\r\n]*[\t ]st:[^\r\n]*/gm)) {
+      const [word, ...fields] = line.split(/[\t ]+/)
+      const stem = parseStem(fields)
+      if (!stem || stem.length > MAX_HUNSPELL_WORD_LENGTH) continue
+      if (stem.includes(' ')) this.phrases.add(stem)
+      if (!word || word.includes('/')) continue
+      const existing = this.mappings.get(word)
+      if (existing) existing.push(stem)
+      else this.mappings.set(word, [stem])
+    }
+  }
+
+  explicitStems(word: string): readonly string[] {
+    return this.mappings.get(word) ?? this.mappings.get(word.toLowerCase()) ?? []
+  }
+
+  hasPhrase(stem: string): boolean {
+    return this.phrases.has(stem)
   }
 
   spell(word: string): boolean {
@@ -209,37 +249,47 @@ export class HunspellLexicon {
   }
 
   getBaseForms(word: string): string[] {
-    if (!isHunspellWord(word)) return []
-    const normalized = this.source.russian ? normalizeRussianStress(word) : word.normalize('NFC')
-    const forms = new Set<string>()
-    if (normalized !== word) forms.add(normalized)
+    return HunspellLexicon.lookup(word, [this])
+  }
 
-    for (const rule of this.rules) {
-      for (const form of getRuleForms(rule, normalized)) {
-        if (forms.size === MAX_HUNSPELL_FORMS) return [...forms]
-        forms.add(form)
+  static lookup(word: string, lexicons: readonly HunspellLexicon[]): string[] {
+    if (!isHunspellWord(word)) return []
+    const preferred = new Set<string>()
+    const derived = new Set<string>()
+    for (const { source, rules } of lexicons) {
+      const normalized = source.russian ? normalizeRussianStress(word) : word.normalize('NFC')
+      if (normalized !== word) preferred.add(normalized)
+      for (const rule of rules) {
+        for (const form of getRuleForms(rule, normalized, preferred)) derived.add(form)
       }
     }
-    return [...forms]
+    return [...new Set([...preferred, ...derived])].slice(0, MAX_HUNSPELL_FORMS)
   }
 }
 
-function getRuleForms(rule: HunspellRule, word: string): string[] {
+function getRuleForms(rule: HunspellRule, word: string, preferred: Set<string>): string[] {
   const seen = new Set([word])
   const forms: string[] = []
   let frontier = [word]
   for (let depth = 0; depth < MAX_STEM_DEPTH && frontier.length; depth++) {
     const next: string[] = []
     for (const input of frontier) {
-      const { direct, stems } = readStems(rule, input)
+      const { stems, explicit } = readStems(rule, input)
       for (const stem of stems) {
         const candidate = stem.normalize('NFC').trim()
-        if (!candidate || candidate.length > MAX_HUNSPELL_WORD_LENGTH || seen.has(candidate))
+        if (
+          !candidate ||
+          candidate.length > MAX_HUNSPELL_WORD_LENGTH ||
+          seen.has(candidate) ||
+          candidate.toLowerCase() === word.toLowerCase()
+        )
           continue
         seen.add(candidate)
+        if (depth === 0 && explicit.has(stem)) preferred.add(candidate)
         forms.push(candidate)
         if (forms.length === MAX_HUNSPELL_FORMS) return forms
-        if (!direct.has(stem) && isHunspellWord(candidate)) next.push(candidate)
+        // Reapplying suffix rules to an explicit lemma can turn given → give into given → g.
+        if (!explicit.has(stem) && isHunspellWord(candidate)) next.push(candidate)
       }
     }
     frontier = next
@@ -247,33 +297,27 @@ function getRuleForms(rule: HunspellRule, word: string): string[] {
   return forms
 }
 
-function readStems(rule: HunspellRule, word: string): { direct: Set<string>; stems: string[] } {
-  const direct = new Set<string>()
-  const phrases = new Set<string>()
+function readStems(rule: HunspellRule, word: string): { stems: string[]; explicit: Set<string> } {
+  const analyses = rule.analyze(word)
+  const explicit = new Set(analyses.length ? rule.explicitStems(word) : [])
   const truncated = new Set<string>()
   const standalone = new Set<string>()
-  for (const analysis of rule.analyze(word)) {
+  for (const analysis of analyses) {
     const fields = analysis.trim().split(/\s+/)
-    const index = fields.findIndex((field) => field.startsWith('st:'))
-    if (index === -1) continue
-    const parts = [fields[index].slice(3)]
-    for (const field of fields.slice(index + 1)) {
-      // Morphology fields include tags such as +GENITIV and [CAT=nc].
-      if (!isHunspellWord(field)) break
-      parts.push(field)
-    }
-    const stem = parts.join(' ')
-    if (fields.includes('gd:direct')) direct.add(stem)
-    if (parts.length > 1) {
-      phrases.add(stem)
-      truncated.add(parts[0])
+    const stem = parseStem(fields)
+    if (!stem) continue
+    if (fields.includes('gd:direct')) explicit.add(stem)
+    // Untagged glosses can follow the generated st: field (e.g. "Adjective").
+    if (rule.hasPhrase(stem)) {
+      explicit.add(stem)
+      truncated.add(stem.split(' ')[0])
     } else {
-      standalone.add(stem)
+      standalone.add(stem.split(' ')[0])
     }
   }
   // Hunspell's stem() stops at whitespace, even for a multi-word st: field.
   const native = rule.stem(word).filter((stem) => !truncated.has(stem) || standalone.has(stem))
-  return { direct, stems: [...direct, ...phrases, ...native] }
+  return { stems: [...explicit, ...native], explicit }
 }
 
 function normalizeRussianStress(word: string): string {

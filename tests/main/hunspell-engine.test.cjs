@@ -54,6 +54,51 @@ test('opens a matching aff/dic pair with real Hunspell and preserves explicit st
   assert.deepEqual(engine.getBaseForms('xyzzy'), [])
 })
 
+test('recovers all homonym stems and ranks dictionary mappings before suffix guesses', async (t) => {
+  const { directory, add } = fixture(t)
+  const members = [
+    add('regular', 'SET UTF-8\nSFX S Y 1\nSFX S 0 s .\n', '2\nleave/S\nwent\n'),
+    add(
+      'other',
+      'SET UTF-8\n',
+      '7\nwent\nwent st:go\nleaves st:leaf\nsaw\nsaw st:see\nsaw\tpo:v st:sawing gd:direct\nsawing st:other\n'
+    )
+  ]
+  const file = path.join(directory, 'english.bundle.json')
+  writeFileSync(
+    file,
+    JSON.stringify({ format: 'goldendict-morphology-bundle', version: 1, members })
+  )
+  const { readHunspellSource, HunspellLexicon } = loadEngine()
+  const engine = new HunspellLexicon(await readHunspellSource(file))
+  for (const word of ['went', 'Went', 'WENT']) assert.deepEqual(engine.getBaseForms(word), ['go'])
+  assert.deepEqual(engine.getBaseForms('leaves'), ['leaf', 'leave'])
+  assert.deepEqual(engine.getBaseForms('saw'), ['see', 'sawing'])
+})
+
+test('an explicit lemma stops further suffix stripping even when another rule matches it', async (t) => {
+  const { directory, add } = fixture(t)
+  add('forms', 'SET UTF-8\nSFX S Y 1\nSFX S 0 ive .\n', '3\ng/S\ngiven st:give\ngive\n')
+  const { readHunspellSource, HunspellLexicon } = loadEngine()
+  const engine = new HunspellLexicon(await readHunspellSource(path.join(directory, 'forms.aff')))
+  assert.deepEqual(engine.getBaseForms('give'), ['g'])
+  assert.deepEqual(engine.getBaseForms('given'), ['give'])
+})
+
+test('distinguishes dictionary annotations from multi-word stems, including inflected input', async (t) => {
+  const { directory, add } = fixture(t)
+  add(
+    'gloss',
+    'SET UTF-8\nSFX S Y 1\nSFX S 0 s .\n',
+    '3\nabbreviatory\tAdjective\nterm/S\tNoun\nfrites/S st:pomme frite\n'
+  )
+  const { readHunspellSource, HunspellLexicon } = loadEngine()
+  const engine = new HunspellLexicon(await readHunspellSource(path.join(directory, 'gloss.aff')))
+  assert.deepEqual(engine.getBaseForms('abbreviatory'), [])
+  assert.deepEqual(engine.getBaseForms('terms'), ['term'])
+  assert.deepEqual(engine.getBaseForms('frites'), ['pomme frite'])
+})
+
 test('keeps multi-word stems without following a truncated direct mapping', async (t) => {
   const { directory, add } = fixture(t)
   add(

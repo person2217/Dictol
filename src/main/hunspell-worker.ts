@@ -1,5 +1,4 @@
 import { parentPort } from 'node:worker_threads'
-import { MAX_HUNSPELL_FORMS } from '../shared/hunspell'
 import { HunspellLexicon, readHunspellSource, type HunspellSource } from './hunspell-engine'
 import type { HunspellRequest, HunspellResponse, HunspellResult } from './hunspell-worker-protocol'
 
@@ -47,15 +46,10 @@ async function run(request: HunspellRequest): Promise<HunspellResult> {
   }
 
   const sources = await Promise.allSettled(request.paths.map((path) => openLexicon(path)))
-  const forms = new Set<string>()
-  for (const source of sources) {
-    if (source.status === 'rejected') continue
-    for (const form of source.value.engine.getBaseForms(request.word)) {
-      forms.add(form)
-      if (forms.size === MAX_HUNSPELL_FORMS) return { action: 'lookup', forms: [...forms] }
-    }
-  }
-  return { action: 'lookup', forms: [...forms] }
+  const engines = sources.flatMap((source) =>
+    source.status === 'fulfilled' ? [source.value.engine] : []
+  )
+  return { action: 'lookup', forms: HunspellLexicon.lookup(request.word, engines) }
 }
 
 parentPort?.on('message', async (request: HunspellRequest) => {

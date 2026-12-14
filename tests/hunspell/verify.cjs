@@ -81,11 +81,9 @@ async function validateDerivedLookup(engine, lexicon, { word, stems }, directory
     )
     const index = await DidxIndex.open(file)
     try {
-      const result = await engine.lookupDictionaryHeadwords(
-        [{ dictionaryId: 1, index }],
-        word,
-        async () => forms
-      )
+      const indexes = [{ dictionaryId: 1, index }]
+      const resolve = async () => forms
+      const result = await engine.lookupDictionaryHeadwords(indexes, word, resolve)
       const match = result?.dictionaries.get(1)
       assert.equal(match?.exact, includeQuery, `Exact match for ${word}`)
       const actual = match.headwords?.map((key) => key.toLowerCase())
@@ -95,6 +93,20 @@ async function validateDerivedLookup(engine, lexicon, { word, stems }, directory
         `Headwords for ${word}: ${actual}`
       )
       if (includeQuery) assert.equal(match.headwords[0], word, `Original spelling for ${word}`)
+      const candidates = await engine.searchDictionaryCandidates(indexes, word, 50, resolve)
+      assert.equal(
+        Boolean(candidates[0]?.isBaseForm),
+        !includeQuery,
+        `First suggestion for ${word}`
+      )
+      if (includeQuery) assert.equal(candidates[0].keyText, word)
+      assert.deepEqual(
+        new Set(
+          candidates.filter((item) => item.isBaseForm).map((item) => item.keyText.toLowerCase())
+        ),
+        new Set(headwords.map((key) => key.toLowerCase())),
+        `Suggested stems for ${word}`
+      )
     } finally {
       index.close()
       rmSync(file)

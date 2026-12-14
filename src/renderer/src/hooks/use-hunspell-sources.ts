@@ -21,7 +21,7 @@ function useInvalidateHunspellSources(): () => Promise<void> {
   return async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: hunspellSourcesQueryKey }),
-      queryClient.invalidateQueries({ queryKey: ['dictionary-entries', 'lookup'] })
+      queryClient.invalidateQueries({ queryKey: ['dictionary-entries'] })
     ])
   }
 }

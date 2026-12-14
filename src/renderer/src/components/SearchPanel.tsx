@@ -352,8 +352,14 @@ export const SearchPanel = (): React.JSX.Element => {
                         onPointerMove={() => setSelectedCandidateIndex(index)}
                         variant="ghost"
                       >
-                        <span className="flex min-w-0 flex-col items-start gap-0.5">
-                          <span className="truncate">{result.word}</span>
+                        <span className="min-w-0 truncate" title={result.word}>
+                          {result.word}
+                        </span>
+                        {result.isBaseForm && (
+                          <span className="shrink-0 text-xs text-primary">原形</span>
+                        )}
+                        <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
+                          {result.dictionaryIds.length} 本
                         </span>
                       </Button>
                     )}

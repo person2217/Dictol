@@ -383,6 +383,7 @@ export class DictionaryResourceProtocolHandlers {
     const { index } = await this.runtime.dictionaryIndexManager.acquire(dictionaryId)
     const entries: Array<{ word: string; html: string }> = []
     const seen = new Set<bigint>()
+    const seenRecords = new Set<string>()
     for (const word of words) {
       const matches = await index.exact(word)
       const first = matches[0]
@@ -393,7 +394,8 @@ export class DictionaryResourceProtocolHandlers {
       const entry = await this.runtime.mdictResourceManager.getEntryByLocators(
         dictionaryId,
         first.keyText,
-        matches.sort(this.sortByKeyPosition).map(({ locator }) => locator)
+        matches.sort(this.sortByKeyPosition).map(({ locator }) => locator),
+        seenRecords
       )
       if (entry?.dictionaryId === String(dictionaryId)) entries.push(entry)
     }
