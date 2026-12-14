@@ -2,6 +2,8 @@
 #import <Foundation/Foundation.h>
 #include <string.h>
 
+#import "../../../../native/accessibility/macos/src/ax_text_marker.h"
+
 static NSString *sample;
 static CFRange selected;
 static BOOL secure;

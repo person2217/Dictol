@@ -8,6 +8,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#import "ax_text_marker.h"
 #import "editable_replacement.h"
 
 static const NSUInteger DICTOL_REPLACEMENT_MAX_TEXT_LENGTH = 10000;
