@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
-
 const assert = require('node:assert/strict')
 const { app, BrowserWindow, screen } = require('electron')
 const { mkdtempSync, rmSync } = require('node:fs')

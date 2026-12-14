@@ -49,7 +49,7 @@ export class BrowseWordsController extends BaseController {
 
     this.runtime.activateMainWindow()
 
-    let mainWindow = this.runtime.mainWindow
+    const mainWindow = this.runtime.mainWindow
     if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return
 
     const sendLookup = (): void => {

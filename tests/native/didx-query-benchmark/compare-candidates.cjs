@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
 const { spawn } = require('node:child_process')
 const { createHash } = require('node:crypto')
 const { mkdirSync, readFileSync, statSync, writeFileSync } = require('node:fs')

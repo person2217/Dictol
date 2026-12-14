@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/no-empty-function */
+/* eslint-disable @typescript-eslint/no-empty-function */
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const Module = require('node:module')

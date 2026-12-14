@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports */
 const { app } = require('electron')
 const { mkdtempSync, rmSync } = require('node:fs')
 const Module = require('node:module')

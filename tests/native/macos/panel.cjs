@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
 // Run with: node_modules/.bin/electron tests/native/macos/panel.cjs
 const assert = require('node:assert/strict')
 const { readFileSync } = require('node:fs')

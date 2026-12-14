@@ -1,5 +1,4 @@
 const addonPath = `./prebuilds/${process.platform}-${process.arch}/accessibility.node`
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const addon = require(addonPath)
 
 const requiredExports = [

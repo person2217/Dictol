@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 
 import type { DictolDatabase } from '../drizzle'
-import { wordbookTag, wordbookWordTag } from '../schema'
+import { wordbookTag, wordbookWordTag, type WordbookTag } from '../schema'
 
 export type WordbookTagSummary = {
   id: number
@@ -55,14 +55,13 @@ export class WordbookTagRepository {
     if (!updated) throw new Error('标签不存在')
   }
 
-  private async findByNormalizedName(normalizedName: string) {
-    return (
-      await this.db
-        .select()
-        .from(wordbookTag)
-        .where(eq(wordbookTag.normalizedName, normalizedName))
-        .limit(1)
-      )[0]
+  private async findByNormalizedName(normalizedName: string): Promise<WordbookTag | undefined> {
+    const [tag] = await this.db
+      .select()
+      .from(wordbookTag)
+      .where(eq(wordbookTag.normalizedName, normalizedName))
+      .limit(1)
+    return tag
   }
 
   async deleteTag(id: number): Promise<void> {

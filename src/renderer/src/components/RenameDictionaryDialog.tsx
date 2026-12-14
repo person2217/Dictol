@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input'
 import { useUpdateDictionaryName } from '@/hooks/use-dictionaries'
 
 export interface RenameDictionaryDialogProps {
-  dictionary: { id: string; name: string } | null
+  dictionary: { id: string; name: string }
   onOpenChange: (open: boolean) => void
 }
 
@@ -20,26 +20,18 @@ export function RenameDictionaryDialog({
   dictionary,
   onOpenChange
 }: RenameDictionaryDialogProps): React.JSX.Element {
-  const { reset, mutateAsync, isPending, isError, error } = useUpdateDictionaryName()
-  const [value, setValue] = useState('')
-
-  useEffect(() => {
-    if (!dictionary) return
-    reset()
-    setValue(dictionary.name)
-  }, [dictionary, reset])
+  const { mutate, isPending, isError, error } = useUpdateDictionaryName()
+  const [value, setValue] = useState(dictionary.name)
 
   const handleSubmit = (event: React.FormEvent): void => {
     event.preventDefault()
-    if (!dictionary) return
-    void mutateAsync({ dictionaryId: dictionary.id, name: value })
-      .then(() => onOpenChange(false))
-      .catch(() => undefined) // error will be displayed in page
+    if (!value.trim() || isPending) return
+    mutate({ dictionaryId: dictionary.id, name: value }, { onSuccess: () => onOpenChange(false) })
   }
 
   return (
     <Dialog
-      open={dictionary !== null}
+      open
       onOpenChange={(open) => {
         if (!open && isPending) return
         onOpenChange(open)
@@ -49,7 +41,7 @@ export function RenameDictionaryDialog({
         <form className="grid gap-5" onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>修改词典名称</DialogTitle>
-            <DialogDescription>为「{dictionary?.name}」输入新名称。</DialogDescription>
+            <DialogDescription>为「{dictionary.name}」输入新名称。</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
             <Input
@@ -57,7 +49,7 @@ export function RenameDictionaryDialog({
               id="dictionary-name"
               maxLength={100}
               onChange={(event) => setValue(event.target.value)}
-              placeholder={dictionary?.name}
+              placeholder={dictionary.name}
               value={value}
             />
           </div>

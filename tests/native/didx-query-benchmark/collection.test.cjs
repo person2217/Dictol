@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports */
 const assert = require('node:assert/strict')
 const { mkdtempSync, rmSync } = require('node:fs')
 const os = require('node:os')

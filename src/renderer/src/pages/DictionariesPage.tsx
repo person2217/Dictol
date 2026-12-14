@@ -965,12 +965,15 @@ export function DictionariesPage(): React.JSX.Element {
         </DialogContent>
       </Dialog>
 
-      <RenameDictionaryDialog
-        dictionary={renameTarget}
-        onOpenChange={(open) => {
-          if (!open) setRenameTarget(null)
-        }}
-      />
+      {renameTarget && (
+        <RenameDictionaryDialog
+          key={renameTarget.id}
+          dictionary={renameTarget}
+          onOpenChange={(open) => {
+            if (!open) setRenameTarget(null)
+          }}
+        />
+      )}
 
       <DictionaryIndexDialog
         dictionary={indexTarget}

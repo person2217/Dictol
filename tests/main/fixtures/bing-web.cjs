@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
-
 const assert = require('node:assert/strict')
 const { app, session } = require('electron')
 const { translateWithBingWeb } = require('../../../src/main/translation/bing-web.ts')
