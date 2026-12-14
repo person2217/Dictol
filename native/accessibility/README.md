@@ -36,8 +36,9 @@ The package exports the same API on macOS and Windows:
   teardown also releases it. `getCopyState()` works independently of monitor lifetime.
   macOS resets the gesture on mouse down; Windows uses only a keyboard hook.
   Both ignore synthetic copy events and key repeat. No input is intercepted.
-  This event filtering applies to the double-copy monitor. When enabled for selection
-  features, the unmodified selection-hook dependency still forwards its own keyboard events.
+  This filtering applies only to the double-copy monitor. On macOS and Windows,
+  Dictol also runs selection-hook for the application lifetime. That dependency
+  can forward keyboard events to JavaScript even in passive mode.
 - macOS uses the Objective-C Accessibility bridge and a direct Node-API addon.
 - Windows uses the existing Rust UI Automation implementation with napi-rs.
 

@@ -63,6 +63,7 @@ export class SelectionExplanationAction {
   private activeAiRequestId: string | undefined
   private onVisibilityChange: (() => void) | undefined
   private onCursorLookup: (() => void) | undefined
+  private modalInteractions = { count: 0 }
   private moveTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(private readonly runtime: AppRuntime) {}
@@ -258,6 +259,7 @@ export class SelectionExplanationAction {
   }
 
   hideIfOutside(point: Point): void {
+    if (this.modalInteractions.count > 0) return
     const window = this.currentWindow
     if (
       window?.isVisible() &&
@@ -556,6 +558,18 @@ export class SelectionExplanationAction {
       .catch((error: unknown) => console.error('Failed to show entry toast', error))
   }
 
+  private beginModalInteraction(): () => void {
+    // 菜单和保存对话框可能重叠。只扣减当前这次显示的计数，避免旧回调影响重开的窗口。
+    const interactions = this.modalInteractions
+    interactions.count += 1
+    return () => {
+      // 关闭菜单的那次 mouse-down 可能仍在等待主进程分发。
+      setImmediate(() => {
+        interactions.count -= 1
+      })
+    }
+  }
+
   private showContextMenu(view: WebContentsViewManager, params: Electron.ContextMenuParams): void {
     const window = this.currentWindow
     if (!(window instanceof BrowserWindow)) return
@@ -571,10 +585,16 @@ export class SelectionExplanationAction {
         },
         {
           label: '下载图片',
-          click: () =>
-            void downloadContextImage(window, view.webContents, params).catch((error: unknown) =>
+          click: async () => {
+            const finish = this.beginModalInteraction()
+            try {
+              await downloadContextImage(window, view.webContents, params)
+            } catch (error) {
               console.error('Failed to download explanation image', error)
-            )
+            } finally {
+              finish()
+            }
+          }
         },
         {
           label: '摘抄',
@@ -606,11 +626,18 @@ export class SelectionExplanationAction {
       ]
     }
     const bounds = view.getBounds()
-    Menu.buildFromTemplate(items).popup({
-      window,
-      x: Math.round(bounds.x + params.x),
-      y: Math.round(bounds.y + params.y)
-    })
+    const finish = this.beginModalInteraction()
+    try {
+      Menu.buildFromTemplate(items).popup({
+        window,
+        x: Math.round(bounds.x + params.x),
+        y: Math.round(bounds.y + params.y),
+        callback: finish
+      })
+    } catch (error) {
+      finish()
+      console.error('Failed to show explanation context menu', error)
+    }
   }
 
   private initializeExplanationWindow(): SelectionSurfaceWindow {
@@ -627,6 +654,7 @@ export class SelectionExplanationAction {
     window.on('resize', () => this.rememberExplanationSize(window))
     window.on('will-move', () => this.cancelExplanationMove())
     window.on('hide', () => {
+      this.modalInteractions = { count: 0 }
       window.webContents.send('selection-explanation:hide')
       this.cancelExplanationMove()
       this.runtime.windowManager.hideOcrHighlight()
@@ -1286,6 +1314,7 @@ export class SelectionExplanationAction {
   }
 
   hideExplanation(): void {
+    this.modalInteractions = { count: 0 }
     this.runtime.windowManager.hideOcrHighlight()
     this.lookupVersion += 1
     this.lookupContext = undefined
@@ -1328,6 +1357,7 @@ export class SelectionExplanationAction {
   }
 
   dispose(): void {
+    this.modalInteractions = { count: 0 }
     this.lookupVersion += 1
     this.lookupContext = undefined
     this.dictionaryPayload = undefined

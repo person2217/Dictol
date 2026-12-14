@@ -77,7 +77,8 @@ async function setup(platform = 'win32', scale = 1, workAreaX = 0) {
       createSelectionTranslationWindow: () => window,
       selectionTranslationWindow: window
     },
-    selectionHookService: { getCurrentSelection: () => selection }
+    selectionHookService: { getCurrentSelection: () => selection },
+    translationService: { resolveTargetLanguage: () => 'zh' }
   })
   const { SelectionToolbarController } = await loadTs(
     'src/main/controller/selection-toolbar.ts',

@@ -247,26 +247,14 @@ export class AppRuntime {
   }
 
   private initSelectionHook(config: AppConfig): void {
-    const followsSelection = this.windowManager.isSelectionExplanationPinned()
-    if (
-      !followsSelection &&
-      !this.selectionHookService.hasMouseListeners &&
-      !config.featureFlags.lookupWordOnSelection &&
-      !config.shortcuts.lookupWordOnShortcut &&
-      !config.shortcuts.translateSelection
-    ) {
-      this.selectionHookService.stop()
-      return
-    }
-
     const capabilities = this.selectionHookService.getCapabilities()
     if (!capabilities.supported) {
-      this.selectionHookService.stop()
       console.warn('Selection hook is unsupported in the current environment', capabilities)
       return
     }
 
-    // 划词工具栏和置顶查词弹窗需要实时选区事件。
+    // 全局鼠标监听随应用常驻，只有自动划词和置顶跟随需要实时选区。
+    const followsSelection = this.windowManager.isSelectionExplanationPinned()
     const status = this.selectionHookService.start({
       passiveMode: !config.featureFlags.lookupWordOnSelection && !followsSelection,
       excludedPrograms: config.selection.excludedPrograms
@@ -407,13 +395,13 @@ export class AppRuntime {
   restartLookupWordShortcut(): void {
     this.shortcutRegister.unregister(LOOKUP_WORD_ON_SHORTCUT)
     const config = this.appConfig.load()
-    this.initSelectionHook(config)
+    if (!this.selectionHookService.getStatus().running) this.initSelectionHook(config)
     this.registerLookupWordShortCut(config.shortcuts)
   }
 
   restartSelectionTranslationShortcut(): boolean {
     const config = this.appConfig.load()
-    this.initSelectionHook(config)
+    if (!this.selectionHookService.getStatus().running) this.initSelectionHook(config)
     return this.registerSelectionTranslationShortcut(config)
   }
 
