@@ -155,7 +155,16 @@ async function setup(platform, contextEnabled = false, readContext = async () =>
     platform,
     {
       '../lib/selection-position': {
+        containsPoint: (bounds, point) =>
+          point.x >= bounds.x &&
+          point.x < bounds.x + bounds.width &&
+          point.y >= bounds.y &&
+          point.y < bounds.y + bounds.height,
         createCursorAnchor: () => ({ centerX: 400, top: 250, bottom: 250, gap: 16, posLevel: 0 })
+      },
+      '../selection-window-behavior': {
+        showSelectionWindowInactive: (window) => window.showInactive(),
+        hideSelectionWindow: (window) => window?.hide()
       }
     }
   )
@@ -288,18 +297,42 @@ test('consecutive shortcut lookups show only the latest captured selection', asy
   assert.deepEqual(lookups, ['second'])
 })
 
+async function connectSelectionHook(runtime, platform) {
+  const { AppRuntime } = await loadController('../app-runtime.ts', platform, {})
+  const { SelectionHookService } = await loadController('../selection-hook-service.ts', platform, {
+    'node:events': { EventEmitter },
+    'selection-hook': class extends EventEmitter {
+      isRunning = () => true
+      setGlobalFilterMode = () => true
+      setSelectionPassiveMode = () => true
+      getCurrentSelection = () => ({ text: 'shortcut', programName: 'Test' })
+    }
+  })
+  runtime.selectionHookService = new SelectionHookService()
+  runtime.initSelectionHook = AppRuntime.prototype.initSelectionHook
+  runtime.refreshSelectionHook = AppRuntime.prototype.refreshSelectionHook
+  runtime.restartInputServices = runtime.refreshSelectionHook
+  runtime.appConfig.load().shortcuts.lookupWordOnShortcut = 'Alt+D'
+  return runtime.selectionHookService
+}
+
 for (const platform of ['darwin', 'win32']) {
   test(`${platform}: pinned selection updates bypass the toolbar and stop after unpinning`, async () => {
     const first = Promise.withResolvers()
     const second = Promise.withResolvers()
-    const { runtime, toolbar, explanation, windows, toggle } = await setup(
+    const { runtime, toolbar, explanation, windows, toggle, contextCaptures } = await setup(
       platform,
       true,
-      ({ text }) => (text === 'first' ? first.promise : second.promise)
+      ({ text }) => {
+        if (text === 'first') return first.promise
+        if (text === 'second') return second.promise
+      }
     )
-    let pinned = true
+    const service = await connectSelectionHook(runtime, platform)
+    let pinned = false
     let focused = false
     runtime.windowManager.isSelectionExplanationPinned = () => pinned
+    runtime.windowManager.toggleSelectionExplanationPinned = () => (pinned = !pinned)
     runtime.windowManager.selectionExplanationWindow = {
       isDestroyed: () => false,
       isVisible: () => true,
@@ -310,9 +343,9 @@ for (const platform of ['darwin', 'win32']) {
       lookups.push({ word, context })
     }
     toolbar.mount()
-    toggle(false)
-    const select = (text) =>
-      toolbar.handleSelection({ source: 'selection', selection: { text, programName: 'Test' } })
+    assert.equal(toggle(false).ok, true)
+    explanation.togglePin()
+    const select = (text) => service.hook.emit('text-selection', { text, programName: 'Test' })
     select('first')
     select('second')
     const context = { word: 'second', sentence: 'The second word.', context: 'The second word.' }
@@ -325,11 +358,25 @@ for (const platform of ['darwin', 'win32']) {
     focused = true
     select('inside')
     focused = false
-    pinned = false
+    explanation.togglePin()
     select('unpinned')
     await new Promise(setImmediate)
     assert.equal(lookups.length, 1)
     assert.equal(windows.length, 0)
+    assert.deepEqual(
+      contextCaptures.map(({ text }) => text),
+      ['first', 'second']
+    )
+
+    service.handleShortcut()
+    await new Promise(setImmediate)
+    assert.deepEqual(lookups[1], { word: 'shortcut', context: undefined })
+    assert.equal(windows.length, 0)
+
+    assert.equal(toggle(true).ok, true)
+    select('enabled')
+    assert.equal(windows.length, 1)
+    toggle(false)
   })
 }
 
@@ -498,3 +545,59 @@ test('failed setting update preserves the existing toolbar and restores the sett
     toggle(false)
   }
 })
+
+for (const platform of ['darwin', 'win32']) {
+  test(`${platform}: hover lookup listens for outside clicks only while the popup is visible`, async () => {
+    const { runtime, toolbar, explanation, windows } = await setup(platform)
+    const service = await connectSelectionHook(runtime, platform)
+    const hook = service.getHook()
+    let running = false
+    hook.isRunning = () => running
+    hook.start = () => (running = true)
+    hook.stop = () => {
+      running = false
+    }
+    const config = runtime.appConfig.load()
+    config.featureFlags.lookupWordOnSelection = false
+    config.shortcuts.lookupWordOnShortcut = ''
+    config.shortcuts.translateSelection = ''
+    runtime.windowManager.hideOcrHighlight = () => {}
+    runtime.windowManager.resetSelectionExplanationPinned = () => {}
+    runtime.windowManager.setSelectionExplanationSwitcherVisible = () => {}
+
+    const window = new EventEmitter()
+    Object.assign(window, {
+      visible: false,
+      isDestroyed: () => false,
+      isVisible: () => window.visible,
+      isFocused: () => false,
+      getBounds: () => ({ x: 10, y: 10, width: 100, height: 100 }),
+      showInactive: () => {
+        window.visible = true
+      },
+      hide: () => {
+        window.visible = false
+        window.emit('hide')
+      }
+    })
+    runtime.windowManager.selectionExplanationWindow = window
+    window.on('hide', () => explanation.onVisibilityChange())
+    toolbar.mount()
+    runtime.refreshSelectionHook()
+    assert.equal(running, false)
+
+    explanation.showExplanationWindow(window)
+    assert.deepEqual(service.getStatus(), { running: true, passiveMode: true })
+    assert.equal(hook.listenerCount('mouse-down'), 1)
+    hook.emit('text-selection', { text: 'word', programName: 'Test' })
+    assert.equal(windows.length, 0)
+    hook.emit('mouse-down', { x: 20, y: 20 })
+    assert.equal(window.isVisible(), true)
+    assert.equal(running, true)
+
+    hook.emit('mouse-down', { x: 500, y: 500 })
+    assert.equal(window.isVisible(), false)
+    assert.equal(running, false)
+    assert.equal(hook.listenerCount('mouse-down'), 0)
+  })
+}

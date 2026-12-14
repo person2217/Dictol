@@ -250,6 +250,7 @@ export class AppRuntime {
     const followsSelection = this.windowManager.isSelectionExplanationPinned()
     if (
       !followsSelection &&
+      !this.selectionHookService.hasMouseListeners &&
       !config.featureFlags.lookupWordOnSelection &&
       !config.shortcuts.lookupWordOnShortcut &&
       !config.shortcuts.translateSelection

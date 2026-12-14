@@ -47,7 +47,7 @@ export class SelectionHookService implements ShortcutHandler {
 
   start(config: SelectionHookConfig): SelectionHookStatus {
     const nextConfig = validateConfig(config)
-    // passive mode 只供快捷键主动读取选区，不能保留实时取词的程序过滤，
+    // 被动模式用于快捷键读取选区和弹窗外部点击，不能保留实时取词的程序过滤，
     // 否则被排除程序中的快捷键取词也会被原生 hook 拦截。
     const appliedConfig: SelectionHookConfig = {
       ...nextConfig,
@@ -130,6 +130,12 @@ export class SelectionHookService implements ShortcutHandler {
   onSelectionUnavailable(listener: SelectionUnavailableListener): () => void {
     this.eventBus.on('selection-unavailable', listener)
     return () => this.eventBus.off('selection-unavailable', listener)
+  }
+
+  get hasMouseListeners(): boolean {
+    return Boolean(
+      this.hook?.listenerCount('mouse-down') || this.hook?.listenerCount('mouse-wheel')
+    )
   }
 
   onMouseDown(listener: MouseDownListener): () => void {
