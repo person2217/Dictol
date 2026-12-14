@@ -17,6 +17,7 @@ import {
   readDictionaryContextImage
 } from '../lib/dictionary-context-image'
 import {
+  dictionaryNoteTerms,
   matchDictionaryNoteHeadword,
   readDictionaryNoteLocation
 } from '../lib/dictionary-note-source'
@@ -116,7 +117,7 @@ export class SelectionExplanationAction {
       await this.showExplanation(normalizedWord, undefined, undefined, true, selection, group)
     } else if (mode === 'ai') {
       this.lookupContext = selection
-      this.showAiExplanation(normalizedWord)
+      this.showAiExplanation(normalizedWord, true)
     } else {
       this.runtime.windowManager.hideOcrHighlight()
       this.runtime.windowManager.setSelectionExplanationSwitcherVisible(false)
@@ -251,6 +252,7 @@ export class SelectionExplanationAction {
     if (this.explanationPayload) {
       this.explanationPayload = {
         ...this.explanationPayload,
+        autoPronounce: false,
         canShowContextLookup: false,
         canReturnToDictionary: false
       }
@@ -297,6 +299,7 @@ export class SelectionExplanationAction {
       payload.requestId !== requestId ||
       requestId !== this.lookupVersion ||
       !payload.canShowContextLookup ||
+      payload.state === 'refreshing' ||
       !context ||
       !this.runtime.appConfig.load().aiLookup.enabled
     ) {
@@ -524,13 +527,14 @@ export class SelectionExplanationAction {
     try {
       const sourceTerm = await this.resolveNoteSourceTerm(context)
       if (!sourceTerm) return
+      const relatedTerms = dictionaryNoteTerms(context.term, sourceTerm)
       await this.db.createDictionaryNote({
-        relatedTerms: [sourceTerm],
+        relatedTerms,
         sourceDictionaryId: String(context.dictionaryId),
         sourceEntryTerm: sourceTerm,
         excerpt
       })
-      this.notifyNoteCreated([sourceTerm])
+      this.notifyNoteCreated(relatedTerms)
       this.showEntryToast(context.url, '摘抄已保存')
     } catch (error) {
       console.error('Failed to create a selection explanation text note', error)
@@ -550,13 +554,14 @@ export class SelectionExplanationAction {
       const image = await readDictionaryContextImage(view.webContents, params)
       const png = image && (await convertDictionaryContextImageToPng(image))
       if (!png) throw new Error('无法读取词典图片')
+      const relatedTerms = dictionaryNoteTerms(context.term, sourceTerm)
       await createDictionaryNoteWithImages(this.db, {
-        relatedTerms: [sourceTerm],
+        relatedTerms,
         sourceDictionaryId: String(context.dictionaryId),
         sourceEntryTerm: sourceTerm,
         imageBytes: [new Uint8Array(png)]
       })
-      this.notifyNoteCreated([sourceTerm])
+      this.notifyNoteCreated(relatedTerms)
       this.showEntryToast(context.url, '摘抄已保存')
     } catch (error) {
       console.error('Failed to create a selection explanation image note', error)
@@ -648,6 +653,7 @@ export class SelectionExplanationAction {
     window.on('resize', () => this.rememberExplanationSize(window))
     window.on('will-move', () => this.cancelExplanationMove())
     window.on('hide', () => {
+      window.webContents.send('selection-explanation:hide')
       this.cancelExplanationMove()
       this.runtime.windowManager.hideOcrHighlight()
       this.onVisibilityChange?.()
@@ -877,7 +883,7 @@ export class SelectionExplanationAction {
     }
   }
 
-  private showAiExplanation(word: string): void {
+  private showAiExplanation(word: string, pronounce = false): void {
     const normalizedWord = word.trim()
     if (!normalizedWord) return
 
@@ -929,14 +935,17 @@ export class SelectionExplanationAction {
             complete: false
           })
         } else if (event.type === 'done') {
-          this.updateExplanation({
-            mode: 'ai',
-            requestId: version,
-            word: normalizedWord,
-            state: 'content',
-            content,
-            complete: true
-          })
+          this.updateExplanation(
+            {
+              mode: 'ai',
+              requestId: version,
+              word: normalizedWord,
+              state: 'content',
+              content,
+              complete: true
+            },
+            pronounce && Boolean(content.trim())
+          )
         } else {
           this.updateExplanation({
             mode: 'ai',
@@ -1037,12 +1046,15 @@ export class SelectionExplanationAction {
     try {
       const explanation = await this.runtime.aiLookupService.explainOcrContext(requestId, selection)
       if (version !== this.lookupVersion) return
-      this.updateExplanation({
-        ...basePayload,
-        state: 'content',
-        ocrExplanation: explanation,
-        complete: true
-      })
+      this.updateExplanation(
+        {
+          ...basePayload,
+          state: 'content',
+          ocrExplanation: explanation,
+          complete: true
+        },
+        true
+      )
     } catch (error) {
       if (version !== this.lookupVersion) return
       this.updateExplanation({
@@ -1125,15 +1137,18 @@ export class SelectionExplanationAction {
     const showLoadedEntry = (): void => {
       if (shown || version !== this.lookupVersion || view.webContents.getURL() !== url) return
       shown = true
-      this.updateExplanation({
-        mode: 'dictionary',
-        requestId: version,
-        word,
-        dictionaryName,
-        dictionaries,
-        activeDictionaryId: dictionaryId,
-        state: 'content'
-      })
+      this.updateExplanation(
+        {
+          mode: 'dictionary',
+          requestId: version,
+          word,
+          dictionaryName,
+          dictionaries,
+          activeDictionaryId: dictionaryId,
+          state: 'content'
+        },
+        recordQuery
+      )
       view.show()
       this.loadedExplanationDictionaryId = dictionaryId
       if (recordQuery) this.recordSuccessfulQuery(word)
@@ -1171,17 +1186,17 @@ export class SelectionExplanationAction {
     }))
   }
 
-  private updateExplanation(payload: SelectionExplanationPayload): void {
+  private updateExplanation(payload: SelectionExplanationPayload, pronounce = false): void {
     const wordLength = payload.word.trim().length
     this.explanationPayload = {
       ...payload,
+      autoPronounce: pronounce && this.runtime.appConfig.load().tts.autoPronounceOnLookup,
       ocrSentence: this.lookupContext?.sentence ?? payload.ocrSentence,
       ocrContext: this.lookupContext?.context ?? payload.ocrContext,
       canShowContextLookup:
         payload.mode === 'dictionary' &&
         payload.requestId === this.lookupVersion &&
         payload.state !== 'loading' &&
-        payload.state !== 'refreshing' &&
         Boolean(this.lookupContext),
       canReturnToDictionary:
         payload.mode !== 'dictionary' &&

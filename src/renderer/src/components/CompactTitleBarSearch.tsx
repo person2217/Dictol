@@ -44,6 +44,7 @@ export const CompactTitleBarSearch = (): React.JSX.Element => {
   const setQuery = useAppStore((state) => state.setSearchQuery)
   const anchorRef = useRef<HTMLDivElement>(null)
   const popoverOpenRef = useRef(false)
+  const submissionVersion = useRef(0)
   const [popoverOpen, setPopoverOpen] = useState(false)
   const [popoverVisible, setPopoverVisible] = useState(false)
   const [debouncedQuery, setDebouncedQuery] = useState(query)
@@ -72,6 +73,11 @@ export const CompactTitleBarSearch = (): React.JSX.Element => {
     [groups]
   )
   const { scopeId: activeScopeId, selectedScope } = useDictionarySearchScope(scopes)
+  useLayoutEffect(() => {
+    return () => {
+      submissionVersion.current += 1
+    }
+  }, [activeScopeId])
   const resolveSubmission = useResolveDictionarySearchSubmission()
   const {
     data: results = [],
@@ -85,8 +91,7 @@ export const CompactTitleBarSearch = (): React.JSX.Element => {
 
   const normalizedQuery = query.trim()
   const searchPending =
-    normalizedQuery.length > 0 &&
-    (debouncedQuery.toLowerCase() !== normalizedQuery.toLowerCase() || isFetching)
+    normalizedQuery.length > 0 && (debouncedQuery !== normalizedQuery || isFetching)
 
   useDebounce(() => setDelayedLoadingQuery(searchPending ? normalizedQuery : null), 200, [
     normalizedQuery,
@@ -101,13 +106,16 @@ export const CompactTitleBarSearch = (): React.JSX.Element => {
         recent: true
       }))
     }
-    if (isSearchError) return []
+    if (isSearchError || searchPending) return []
+    if (!results.length && normalizedQuery) {
+      return [{ word: normalizedQuery, description: '查询原词及词形', recent: false }]
+    }
     return results.slice(0, SEARCH_POPOVER_SUGGESTION_LIMIT).map((result) => ({
       word: result.word,
       description: '词典',
       recent: false
     }))
-  }, [history, isSearchError, query, results])
+  }, [history, isSearchError, normalizedQuery, query, results, searchPending])
 
   const showDelayedLoading =
     searchPending && suggestions.length === 0 && delayedLoadingQuery === normalizedQuery
@@ -122,6 +130,7 @@ export const CompactTitleBarSearch = (): React.JSX.Element => {
     : undefined
 
   const hidePopover = useCallback((): void => {
+    submissionVersion.current += 1
     popoverOpenRef.current = false
     setPopoverOpen(false)
     window.dictol.searchPopover.hide()
@@ -156,6 +165,7 @@ export const CompactTitleBarSearch = (): React.JSX.Element => {
 
   const submitSearch = useCallback(
     async (submittedQuery: string): Promise<void> => {
+      const version = ++submissionVersion.current
       const normalizedSubmittedQuery = submittedQuery.trim()
       if (!normalizedSubmittedQuery) {
         const firstHistoryItem = suggestions[0]
@@ -164,12 +174,12 @@ export const CompactTitleBarSearch = (): React.JSX.Element => {
       }
 
       const firstCandidate =
-        !isFetching && debouncedQuery.toLowerCase() === normalizedSubmittedQuery.toLowerCase()
+        !isFetching && debouncedQuery === normalizedSubmittedQuery
           ? suggestions[0]?.word
           : undefined
       const word = await resolveSubmission(normalizedSubmittedQuery, activeScopeId, firstCandidate)
       if (
-        word &&
+        version === submissionVersion.current &&
         popoverOpenRef.current &&
         useAppStore.getState().searchQuery.trim() === normalizedSubmittedQuery
       ) {
@@ -181,7 +191,11 @@ export const CompactTitleBarSearch = (): React.JSX.Element => {
 
   useEffect(() => window.dictol.searchPopover.onSelect(openWord), [openWord])
   useEffect(
-    () => window.dictol.searchPopover.onQueryChange((nextQuery) => setQuery(nextQuery)),
+    () =>
+      window.dictol.searchPopover.onQueryChange((nextQuery) => {
+        submissionVersion.current += 1
+        setQuery(nextQuery)
+      }),
     [setQuery]
   )
   useEffect(
@@ -197,6 +211,7 @@ export const CompactTitleBarSearch = (): React.JSX.Element => {
   useEffect(
     () =>
       window.dictol.searchPopover.onDismiss(() => {
+        submissionVersion.current += 1
         popoverOpenRef.current = false
         setPopoverVisible(false)
         setPopoverOpen(false)

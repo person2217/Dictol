@@ -4,6 +4,7 @@ import { join } from 'node:path'
 
 import { getAppRunTime, type AppRuntime } from './app-runtime'
 import { DictionaryIndexInitializationError } from './dictionary-index-manager'
+import { exactMatchOrdinal } from './didx-query-service'
 import { MdictResourceError } from './mdict-resource-manager'
 import { readDictionaryNoteImage } from './service/dictionary-note-image'
 import type { DBService } from './db-service'
@@ -381,12 +382,14 @@ export class DictionaryResourceProtocolHandlers {
   ): Promise<Array<{ word: string; html: string }>> {
     const { index } = await this.runtime.dictionaryIndexManager.acquire(dictionaryId)
     const entries: Array<{ word: string; html: string }> = []
-    const seen = new Set<string>()
+    const seen = new Set<bigint>()
     for (const word of words) {
       const matches = await index.exact(word)
       const first = matches[0]
-      if (!first || seen.has(first.normalizedKey)) continue
-      seen.add(first.normalizedKey)
+      if (!first) continue
+      const ordinal = exactMatchOrdinal(matches)
+      if (seen.has(ordinal)) continue
+      seen.add(ordinal)
       const entry = await this.runtime.mdictResourceManager.getEntryByLocators(
         dictionaryId,
         first.keyText,

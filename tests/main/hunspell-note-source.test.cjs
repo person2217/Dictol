@@ -54,7 +54,7 @@ test('entry documents expose escaped source headwords only when showing distinct
         acquire: async () => ({
           index: {
             exact: async (keyText) => [
-              { keyText, normalizedKey: keyText.toLowerCase(), keyOrdinal: 1n }
+              { keyText, normalizedKey: 'shared', keyOrdinal: keyText === 'сталь' ? 1n : 2n }
             ]
           }
         })
@@ -130,7 +130,7 @@ function noteFixture() {
       selectionExplanationView: view,
       selectionExplanationWindow: { isVisible: () => true, isDestroyed: () => false }
     },
-    mainWindow: { webContents: { send() {} } },
+    mainWindow: { webContents: { send: (channel, value) => notes.emit(channel, value) } },
     appConfig: { load: () => ({ aiLookup: { enabled: false } }) }
   }
   return { runtime, view, notes, scripts }
@@ -146,10 +146,13 @@ test('text excerpts use the second selected headword and an exact page keeps its
   const controller = new DictionaryViewController(runtime)
   await controller.show({ sender: { id: 11 } }, { dictionaryId: '8', term: 'стали', headwords })
   const nextNote = once(notes, 'note')
+  const notification = once(notes, 'note-creation-result')
   controller.createNote({ sender: { id: 9 } }, 'second definition', 8)
   const [note] = await nextNote
   assert.equal(view.getURL(), headwordsUrl)
   assert.equal(note.sourceEntryTerm, 'стать')
+  assert.deepEqual(note.relatedTerms, ['стали', 'стать'])
+  assert.deepEqual((await notification)[0], { status: 'success', relatedTerms: ['стали', 'стать'] })
   assert.equal(note.sourceDictionaryId, '8')
 
   scripts.length = 0
@@ -196,6 +199,7 @@ test('aggregate image excerpts use the clicked headword and keep rewritten resou
   }
 
   const note = await extractImage('dictol-entry://dictionary-8.dictol/image.png')
+  assert.deepEqual(note.relatedTerms, ['стали', 'стать'])
   assert.equal(note.sourceEntryTerm, 'стать')
   assert.equal(note.sourceDictionaryId, '8')
   const crossDictionary = await extractImage('dictol-entry://dictionary-4.dictol/image.png')
@@ -224,6 +228,7 @@ test('selection explanation excerpts use the second selected headword', async ()
   const nextNote = once(notes, 'note')
   await explanation.createTextNote('second definition')
   const [note] = await nextNote
+  assert.deepEqual(note.relatedTerms, ['стали', 'стать'])
   assert.equal(note.sourceEntryTerm, 'стать')
   assert.equal(note.sourceDictionaryId, '8')
 })

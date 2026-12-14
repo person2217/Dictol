@@ -54,6 +54,89 @@ test('opens a matching aff/dic pair with real Hunspell and preserves explicit st
   assert.deepEqual(engine.getBaseForms('xyzzy'), [])
 })
 
+test('keeps multi-word stems without following a truncated direct mapping', async (t) => {
+  const { directory, add } = fixture(t)
+  add(
+    'phrases',
+    'SET UTF-8\n',
+    '3\npommefritten\tst:pomme frite\nchildren\tst:young people gd:direct\nyoung\tst:younger gd:direct\n'
+  )
+  const { readHunspellSource, HunspellLexicon } = loadEngine()
+  const engine = new HunspellLexicon(await readHunspellSource(path.join(directory, 'phrases.aff')))
+  assert.deepEqual(engine.getBaseForms('pommefritten'), ['pomme frite'])
+  assert.deepEqual(engine.getBaseForms('children'), ['young people'])
+})
+
+test('rejects empty affixes and dictionaries with only a count', async (t) => {
+  const { directory, add } = fixture(t)
+  const { readHunspellSource } = loadEngine()
+  add('empty', '', '1\nwalk\n')
+  add('partial', 'SET UTF-8\n', '2\n')
+  add('long', '# license\n'.repeat(600) + 'SET UTF-8\n', '1\nword\n')
+  await readHunspellSource(path.join(directory, 'long.aff'))
+  await assert.rejects(readHunspellSource(path.join(directory, 'empty.aff')), /缺少规则指令/)
+  await assert.rejects(readHunspellSource(path.join(directory, 'partial.aff')), /缺少词条/)
+})
+
+test('rule status, retries and enabled paths follow changes without loading config on each lookup', async (t) => {
+  const { directory, add } = fixture(t)
+  const root = path.resolve(__dirname, '../..')
+  const compiled = esbuild.buildSync({
+    entryPoints: [path.join(root, 'src/main/hunspell-service.ts')],
+    platform: 'node',
+    bundle: true,
+    write: false
+  })
+  const serviceModule = { exports: {} }
+  new Function('module', 'exports', 'require', compiled.outputFiles[0].text)(
+    serviceModule,
+    serviceModule.exports,
+    require
+  )
+  const workerPath = path.join(directory, 'worker.cjs')
+  esbuild.buildSync({
+    entryPoints: [path.join(root, 'src/main/hunspell-worker.ts')],
+    platform: 'node',
+    bundle: true,
+    packages: 'external',
+    outfile: workerPath,
+    banner: { js: `require = require('node:module').createRequire(${JSON.stringify(__filename)})` }
+  })
+  let loads = 0
+  let config = { hunspell: [] }
+  const service = new serviceModule.exports.HunspellService(
+    {
+      load() {
+        loads++
+        return config
+      },
+      save(next) {
+        config = next
+      }
+    },
+    workerPath
+  )
+  t.after(() => service.dispose())
+  const writeRules = () => add('plain', 'SET UTF-8\n', '1\nwent\tst:go\n')
+  writeRules()
+  const source = await service.add(path.join(directory, 'plain.aff'))
+  assert.deepEqual(await service.getBaseForms('went'), ['go'])
+  const loadsAfterFirst = loads
+  assert.deepEqual(await service.getBaseForms('went'), ['go'])
+  assert.equal(loads, loadsAfterFirst)
+  rmSync(path.join(directory, 'plain.dic'))
+  assert.match((await service.list())[0].loadError, /\.dic/)
+  assert.deepEqual(await service.getBaseForms('went'), [])
+  writeRules()
+  await service.setEnabled(source.path, true)
+  assert.deepEqual(await service.list(), [source])
+  assert.deepEqual(await service.getBaseForms('went'), ['go'])
+  await service.setEnabled(source.path, false)
+  assert.deepEqual(await service.getBaseForms('went'), [])
+  service.remove(source.path)
+  assert.deepEqual(await service.list(), [])
+})
+
 test('resolves a Russian bundle without chaining direct mappings or removing letter marks', async (t) => {
   const { directory, add } = fixture(t)
   const members = [

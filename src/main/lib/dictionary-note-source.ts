@@ -2,6 +2,10 @@ import type { Point, WebContents } from 'electron'
 
 export const DICTIONARY_HEADWORD_ATTRIBUTE = 'data-dictol-headword'
 
+export function dictionaryNoteTerms(query: string, headword: string): string[] {
+  return query === headword ? [query] : [query, headword]
+}
+
 export async function readDictionaryNoteLocation(
   webContents: WebContents,
   point?: Point

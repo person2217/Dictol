@@ -29,6 +29,7 @@ export async function readHunspellSource(inputPath: string): Promise<HunspellSou
   if (aff.startsWith('# GD_MORPHOLOGY_BUNDLE 1')) {
     throw new Error('这是 Hunspell 组合包的入口，请选择同目录的 .bundle.json 清单')
   }
+  await checkAffixHeader(path, aff)
   const prefix = path.slice(0, -extension.length)
   const dicPath = await realpath(`${prefix}.dic`).catch((error: unknown) => {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -72,6 +73,7 @@ async function readBundle(path: string): Promise<HunspellSource> {
         verifyBundleFile(folder, source.aff, source.aff_sha256, '.aff'),
         verifyBundleFile(folder, source.dic, source.dic_sha256, '.dic')
       ])
+      await checkAffixHeader(affPath, await readHeader(affPath))
       await checkDictionaryHeader(dicPath)
       return { affPath, dicPath }
     })
@@ -116,9 +118,29 @@ async function verifyBundleFile(
   return file
 }
 
+async function checkAffixHeader(path: string, header: string): Promise<void> {
+  const directive = /^[\t ]*[A-Z][A-Z0-9_]+(?:[\t ]+\S+|\s*$)/m
+  if (directive.test(header)) return
+  // A dictionary can start with a license longer than the header buffer.
+  const file = await open(path, 'r')
+  try {
+    for await (const line of file.readLines({ autoClose: false })) {
+      if (directive.test(line)) return
+    }
+  } finally {
+    await file.close()
+  }
+  throw new Error('Hunspell .aff 文件缺少规则指令')
+}
+
 async function checkDictionaryHeader(filePath: string): Promise<void> {
-  if (!/^[\t ]*\d+(?:[\t ][^\r\n]*)?(?:\r?\n|$)/.test(await readHeader(filePath))) {
+  const header = await readHeader(filePath)
+  const count = /^[\t ]*(\d+)(?:[\t ][^\r\n]*)?(?:\r?\n|$)/.exec(header)
+  if (!count) {
     throw new Error('Hunspell .dic 文件缺少词条数')
+  }
+  if (!Number(count[1]) || !header.slice(count[0].length).trim()) {
+    throw new Error('Hunspell .dic 文件缺少词条')
   }
 }
 
@@ -209,8 +231,8 @@ function getRuleForms(rule: HunspellRule, word: string): string[] {
   for (let depth = 0; depth < MAX_STEM_DEPTH && frontier.length; depth++) {
     const next: string[] = []
     for (const input of frontier) {
-      const direct = new Set(rule.analyze(input).flatMap(readDirectStem))
-      for (const stem of [...direct, ...rule.stem(input)]) {
+      const { direct, stems } = readStems(rule, input)
+      for (const stem of stems) {
         const candidate = stem.normalize('NFC').trim()
         if (!candidate || candidate.length > MAX_HUNSPELL_WORD_LENGTH || seen.has(candidate))
           continue
@@ -225,16 +247,33 @@ function getRuleForms(rule: HunspellRule, word: string): string[] {
   return forms
 }
 
-function readDirectStem(analysis: string): string[] {
-  const fields = analysis.trim().split(/\s+/)
-  const index = fields.findIndex((field) => field.startsWith('st:'))
-  if (index === -1 || !fields.includes('gd:direct')) return []
-  const stem = [fields[index].slice(3)]
-  for (const field of fields.slice(index + 1)) {
-    if (/^[a-z]{2}:/.test(field)) break
-    stem.push(field)
+function readStems(rule: HunspellRule, word: string): { direct: Set<string>; stems: string[] } {
+  const direct = new Set<string>()
+  const phrases = new Set<string>()
+  const truncated = new Set<string>()
+  const standalone = new Set<string>()
+  for (const analysis of rule.analyze(word)) {
+    const fields = analysis.trim().split(/\s+/)
+    const index = fields.findIndex((field) => field.startsWith('st:'))
+    if (index === -1) continue
+    const parts = [fields[index].slice(3)]
+    for (const field of fields.slice(index + 1)) {
+      // Morphology fields include tags such as +GENITIV and [CAT=nc].
+      if (!isHunspellWord(field)) break
+      parts.push(field)
+    }
+    const stem = parts.join(' ')
+    if (fields.includes('gd:direct')) direct.add(stem)
+    if (parts.length > 1) {
+      phrases.add(stem)
+      truncated.add(parts[0])
+    } else {
+      standalone.add(stem)
+    }
   }
-  return [stem.join(' ')]
+  // Hunspell's stem() stops at whitespace, even for a multi-word st: field.
+  const native = rule.stem(word).filter((stem) => !truncated.has(stem) || standalone.has(stem))
+  return { direct, stems: [...direct, ...phrases, ...native] }
 }
 
 function normalizeRussianStress(word: string): string {

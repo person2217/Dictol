@@ -11,7 +11,7 @@ export class HunspellController extends BaseController {
     ipcMain.handle('hunspell:remove', this.remove)
   }
 
-  private list = (event: IpcMainInvokeEvent): HunspellSourceSetting[] => {
+  private list = (event: IpcMainInvokeEvent): Promise<HunspellSourceSetting[]> => {
     this.requireMainWindow(event)
     return this.runtime.hunspell.list()
   }

@@ -159,12 +159,19 @@ test('submitting a typed query prefers a related headword in the selected scope'
 
   assert.deepEqual(calls, [])
   assert.equal(await resolveSubmission('стали', '2', 'сталинка'), 'стали')
+  assert.equal(await resolveSubmission('стали', '2', 'сталинка'), 'стали')
+  assert.equal(await resolveSubmission('Стали', '2', 'Сталь'), 'Сталь')
+  assert.equal(await resolveSubmission('стали', '3'), 'стали')
   assert.equal(await resolveSubmission('кни', '2', 'книга'), 'книга')
   assert.equal(await resolveSubmission('слов', '2'), 'словарь')
   assert.deepEqual(calls, [
     ['lookup', 'стали', '2'],
+    ['lookup', 'Стали', '2'],
+    ['lookup', 'стали', '3'],
     ['lookup', 'кни', '2'],
     ['lookup', 'слов', '2'],
     ['search', 'слов', 1, '2']
   ])
+  window.dictol.entries.search = async () => []
+  assert.equal(await resolveSubmission('unknown', '2'), 'unknown')
 })

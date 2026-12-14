@@ -1,6 +1,7 @@
 {
   'variables': {
     'hunspell_source': 'hunspell-1.7.6/src/hunspell',
+    'macosx_deployment_target': '<!(node -p "process.env.MACOSX_DEPLOYMENT_TARGET || \'13.0\'")',
   },
   'targets': [
     {
@@ -27,7 +28,7 @@
       'cflags_cc!': ['-fno-exceptions'],
       'xcode_settings': {
         'GCC_ENABLE_CPP_EXCEPTIONS': 'YES',
-        'MACOSX_DEPLOYMENT_TARGET': '13.0',
+        'MACOSX_DEPLOYMENT_TARGET': '<(macosx_deployment_target)',
       },
       'msvs_settings': {
         'VCCLCompilerTool': {

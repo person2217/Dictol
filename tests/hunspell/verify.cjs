@@ -1,7 +1,9 @@
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
 const assert = require('node:assert/strict')
 const { createHash } = require('node:crypto')
-const { readFileSync } = require('node:fs')
+const { mkdtempSync, readFileSync, rmSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { DidxIndex } = require('../../native/mdict/wrapper.js')
 const Module = require('node:module')
 const path = require('node:path')
 const { parseArgs } = require('node:util')
@@ -22,7 +24,11 @@ function assertDigest(file, expected) {
 function loadEngine() {
   const filename = path.resolve(__dirname, '../../src/main/hunspell-engine.ts')
   const { outputFiles } = esbuild.buildSync({
-    entryPoints: [filename],
+    stdin: {
+      contents: `export * from './hunspell-engine'; export * from './lookup-dictionary-headwords'`,
+      resolveDir: path.dirname(filename),
+      loader: 'ts'
+    },
     bundle: true,
     platform: 'node',
     format: 'cjs',
@@ -61,7 +67,42 @@ function validateRule(HunspellRule, aff, dic, fixture) {
   validateSamples(rule, fixture.samples)
 }
 
-async function validatePublicDictionary(engine, root, fixture) {
+async function validateDerivedLookup(engine, lexicon, { word, stems }, directory) {
+  const headwords = stems.filter((stem) => stem.toLowerCase() !== word.toLowerCase())
+  assert(headwords.length, `Missing distinct stem for ${word}`)
+  const forms = lexicon.getBaseForms(word)
+  for (const includeQuery of [false, true]) {
+    const keys = includeQuery ? [word, ...headwords] : headwords
+    const file = path.join(directory, includeQuery ? 'paired.didx' : 'derived.didx')
+    await DidxIndex.build(
+      keys.map((keyText, i) => ({ keyText, locator: Buffer.from(String(i)) })),
+      1n,
+      file
+    )
+    const index = await DidxIndex.open(file)
+    try {
+      const result = await engine.lookupDictionaryHeadwords(
+        [{ dictionaryId: 1, index }],
+        word,
+        async () => forms
+      )
+      const match = result?.dictionaries.get(1)
+      assert.equal(match?.exact, includeQuery, `Exact match for ${word}`)
+      const actual = match.headwords?.map((key) => key.toLowerCase())
+      assert.deepEqual(
+        new Set(actual),
+        new Set(keys.map((key) => key.toLowerCase())),
+        `Headwords for ${word}: ${actual}`
+      )
+      if (includeQuery) assert.equal(match.headwords[0], word, `Original spelling for ${word}`)
+    } finally {
+      index.close()
+      rmSync(file)
+    }
+  }
+}
+
+async function validatePublicDictionary(engine, root, fixture, directory) {
   const aff = path.join(root, fixture.aff)
   const count = (kind) => fixture.samples.filter((sample) => sample.kind === kind).length
   assert.equal(count('known'), 3, 'three known words')
@@ -72,6 +113,12 @@ async function validatePublicDictionary(engine, root, fixture) {
   assert.equal(source.members.length, 1, 'single imported dictionary')
   const [{ affPath, dicPath }] = source.members
   validateRule(engine.HunspellRule, affPath, dicPath, fixture)
+  if (!missingDerived) {
+    const lexicon = new engine.HunspellLexicon(source)
+    for (const sample of fixture.samples.filter((item) => item.kind === 'derived')) {
+      await validateDerivedLookup(engine, lexicon, sample, directory)
+    }
+  }
 }
 
 async function main() {
@@ -100,11 +147,14 @@ async function main() {
   const encodings = new Map()
   let pairCount = 0
   let sampleCount = 0
+  let derivedCount = 0
+  const directory = mkdtempSync(path.join(tmpdir(), 'dictol-didx-'))
   for (const fixture of publicRows) {
     try {
-      await validatePublicDictionary(engine, values.libreoffice, fixture)
+      await validatePublicDictionary(engine, values.libreoffice, fixture, directory)
       pairCount++
       sampleCount += fixture.samples.length
+      derivedCount += fixture.samples.filter((sample) => sample.kind === 'derived').length
       encodings.set(fixture.encoding, (encodings.get(fixture.encoding) ?? 0) + 1)
     } catch (error) {
       failures.push(`${fixture.aff}   ${error.message}`)
@@ -112,7 +162,9 @@ async function main() {
     // Hunspell stores its large dictionaries outside the JavaScript heap.
     global.gc?.()
   }
+  rmSync(directory, { recursive: true, force: true })
   console.log(`LibreOffice ${pairCount}/${expectedPairCount} pairs passed (${sampleCount} inputs)`)
+  console.log(`DIDX: ${derivedCount} derived cases passed with and without the input word`)
   for (const [encoding, count] of Array.from(encodings.entries()).sort()) {
     console.log(`  ${encoding} ${count}`)
   }

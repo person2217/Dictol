@@ -10,6 +10,8 @@ import { useDictionaryLookup } from '@/hooks/use-dictionary-entries'
 import { useDictionarySearchGroups } from '@/hooks/use-dictionary-entries'
 import { useDictionarySearchScope } from '@/hooks/use-dictionary-search-scope'
 import { useRecordQueryHistory } from '@/hooks/use-query-history'
+import { useAutoPronounce } from '@/hooks/use-auto-pronounce'
+import { useTtsConfig } from '@/hooks/use-tts-config'
 import { useAppStore } from '@/stores/app-store'
 import { useAiLookupConfig } from '@/hooks/use-ai-lookup'
 import { useOnlineDictionaries } from '@/hooks/use-online-dictionaries'
@@ -44,6 +46,11 @@ export function SearchResultPage(): React.JSX.Element {
   const aiConfig = useAiLookupConfig()
   const { data: onlineDictionaries = [] } = useOnlineDictionaries()
   const hasDictionaryEntries = Boolean(group?.dictionaries.length)
+  const autoPronounce = useTtsConfig().data?.autoPronounceOnLookup
+  const pronunciationWord =
+    dictionaryLayout && hasDictionaryEntries && !isPlaceholderData && !isError
+      ? group?.word
+      : undefined
   const hasSearchActions = Boolean(
     onlineDictionaries.length || hasDictionaryEntries || aiConfig.data?.enabled
   )
@@ -59,6 +66,12 @@ export function SearchResultPage(): React.JSX.Element {
       console.error('Failed to record query history', error)
     })
   }, [group, isPlaceholderData, location.pathname, recordQueryHistory])
+
+  useAutoPronounce(
+    window.dictol.tts,
+    pronunciationWord ?? normalizedTerm,
+    Boolean(autoPronounce && pronunciationWord)
+  )
 
   useEffect(() => {
     if (!group || isPlaceholderData || group.dictionaries.length === 0) {

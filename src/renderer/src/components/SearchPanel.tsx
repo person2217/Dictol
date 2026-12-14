@@ -64,7 +64,7 @@ export const SearchPanel = (): React.JSX.Element => {
     selectScope
   } = useDictionarySearchScope(searchScopes, 'search-panel')
   const {
-    data: results = [],
+    data: candidates,
     isFetching,
     isError: isSearchError
   } = useDictionarySearch(displayInCompactMode ? '' : debouncedQuery, 50, groupId)
@@ -72,11 +72,11 @@ export const SearchPanel = (): React.JSX.Element => {
   const { data: history = [] } = useQueryHistory()
   const resolveSubmission = useResolveDictionarySearchSubmission()
   const submissionVersion = useRef(0)
-  useEffect(
+  useLayoutEffect(
     () => () => {
       submissionVersion.current += 1
     },
-    [groupId]
+    [groupId, searchQuery, displayInCompactMode]
   )
 
   const createSearchResultPath = useCallback(
@@ -102,10 +102,14 @@ export const SearchPanel = (): React.JSX.Element => {
   )
 
   const normalizedQuery = searchQuery.trim()
+  const results = useMemo(
+    () => (debouncedQuery === normalizedQuery ? (candidates ?? []) : []),
+    [candidates, debouncedQuery, normalizedQuery]
+  )
   const hasQuery = normalizedQuery.length > 0
   const recentHistory = history.slice(0, 50)
   const candidateCount = hasQuery ? results.length : recentHistory.length
-  const selectionKey = `${hasQuery ? 'results' : 'history'}:${normalizedQuery}:${debouncedQuery}:${candidateCount}`
+  const selectionKey = `${groupId}:${hasQuery ? 'results' : 'history'}:${normalizedQuery}:${debouncedQuery}:${candidateCount}`
   const [selectionState, setSelectionState] = useState({ key: '', index: -1 })
   const selectedCandidateIndex = selectionState.key === selectionKey ? selectionState.index : -1
   const resultItemRefs = useRef<Array<HTMLLIElement | null>>([])
@@ -146,8 +150,7 @@ export const SearchPanel = (): React.JSX.Element => {
       return
     }
 
-    const currentResults =
-      !isFetching && debouncedQuery.toLowerCase() === normalizedQuery.toLowerCase() ? results : []
+    const currentResults = isFetching ? [] : results
     const selectedResult = currentResults[selectedCandidateIndex]
     if (selectedResult) {
       await navigate(createSearchResultPath(selectedResult.word))
@@ -160,10 +163,9 @@ export const SearchPanel = (): React.JSX.Element => {
       useAppStore.getState().searchQuery.trim() !== normalizedQuery
     )
       return
-    await navigate(createSearchResultPath(word ?? normalizedQuery))
+    await navigate(createSearchResultPath(word))
   }, [
     createSearchResultPath,
-    debouncedQuery,
     groupId,
     hasQuery,
     isFetching,
@@ -275,9 +277,17 @@ export const SearchPanel = (): React.JSX.Element => {
           <p className="px-3 py-8 text-center text-sm text-destructive" role="alert">
             {DICTIONARY_SEARCH_ERROR_MESSAGE}
           </p>
-        ) : !hasCandidates && !isFetching ? (
-          onlineDictionaries.length > 0 ? (
-            <ScrollArea className="min-h-0 flex-1" viewportClassName="[&>div]:!block">
+        ) : !hasCandidates && !isFetching && debouncedQuery === normalizedQuery ? (
+          <ScrollArea className="min-h-0 flex-1" viewportClassName="[&>div]:!block">
+            <Button
+              className="mb-2 w-full justify-start"
+              variant="ghost"
+              onClick={() => void submitSearch()}
+            >
+              <Search />
+              <span className="truncate">查询「{normalizedQuery}」及词形</span>
+            </Button>
+            {onlineDictionaries.length > 0 && (
               <section aria-labelledby="online-dictionary-searches">
                 <h2
                   className="px-3 pb-1 text-xs font-medium text-muted-foreground"
@@ -317,12 +327,8 @@ export const SearchPanel = (): React.JSX.Element => {
                   ))}
                 </ul>
               </section>
-            </ScrollArea>
-          ) : (
-            <p className="px-3 py-8 text-center text-sm text-muted-foreground">
-              没有找到匹配的词条
-            </p>
-          )
+            )}
+          </ScrollArea>
         ) : (
           <ScrollArea className="min-h-0 flex-1" viewportClassName="[&>div]:!block">
             <ul className="space-y-1">

@@ -6,6 +6,7 @@ export type HunspellSourceSetting = {
   path: string
   name: string
   enabled: boolean
+  loadError?: string
 }
 
 export function isHunspellWord(word: string): boolean {

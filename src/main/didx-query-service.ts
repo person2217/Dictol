@@ -92,6 +92,13 @@ export type DictionaryDidxMatch = DidxMatch & {
   dictionaryId: number
 }
 
+// Exact queries may rank the spelling typed by the user first. The smallest
+// ordinal is stable for the whole set, even when its first spelling changes.
+export function exactMatchOrdinal(matches: readonly DidxMatch[]): bigint {
+  return matches.reduce((first, match) => (match.keyOrdinal < first.keyOrdinal ? match : first))
+    .keyOrdinal
+}
+
 export type DidxCandidate = DictionaryDidxMatch & {
   dictionaryIds: number[]
 }

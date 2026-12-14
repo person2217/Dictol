@@ -25,10 +25,7 @@ function openLexicon(path: string, refresh = false): Promise<OpenLexicon> {
       }
     },
     (error: unknown) => {
-      if (lexicons.get(path) === opening) {
-        if (existing) lexicons.set(path, existing)
-        else lexicons.delete(path)
-      }
+      if (lexicons.get(path) === opening) lexicons.delete(path)
       if (!reportedFailures.has(path)) {
         reportedFailures.add(path)
         console.warn('Unable to load a Hunspell dictionary', error)

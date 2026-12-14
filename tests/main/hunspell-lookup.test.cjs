@@ -29,7 +29,15 @@ function makeIndex(dictionaryId, terms) {
     index: {
       exact: async (query) => {
         const keyText = terms.find((term) => term.toLowerCase() === query.toLowerCase())
-        return keyText ? [{ keyText, normalizedKey: keyText.toLowerCase() }] : []
+        return keyText
+          ? [
+              {
+                keyText,
+                keyOrdinal: BigInt(terms.indexOf(keyText)),
+                normalizedKey: keyText.toLowerCase()
+              }
+            ]
+          : []
       }
     }
   }
@@ -74,6 +82,56 @@ test('the normal exact route keeps its match contract when no headword is added'
   assert.equal(result.word, 'Python')
   assert.deepEqual([...result.dictionaries], [[8, { exact: true }]])
   assert.equal(await lookupDictionaryHeadwords(indexes, 'unknown'), null)
+})
+
+test('case-sensitive analysis preserves the input and exact groups use record identity', async () => {
+  const { lookupDictionaryHeadwords } = load('src/main/lookup-dictionary-headwords.ts')
+  const calls = []
+  const index = {
+    async exact(word) {
+      calls.push(word)
+      const keys = ['германии', 'германий']
+      const index = keys.indexOf(word.toLowerCase())
+      return [{ keyText: keys[index], keyOrdinal: BigInt(index), normalizedKey: 'германии' }]
+    }
+  }
+  const result = await lookupDictionaryHeadwords(
+    [{ dictionaryId: 2, index }],
+    'Германии',
+    async (word) => {
+      assert.equal(word, 'Германии')
+      return ['германии', 'германий', 'Германий']
+    }
+  )
+  assert.deepEqual(calls, ['Германии', 'германий'])
+  assert.equal(result.word, 'Германии')
+  assert.deepEqual(result.dictionaries.get(2).headwords, ['германии', 'германий'])
+})
+
+test('variants run in ordered batches of four and equivalent exact hits keep the first spelling', async () => {
+  const { lookupDictionaryHeadwords } = load('src/main/lookup-dictionary-headwords.ts')
+  let inFlight = 0
+  let peak = 0
+  const forms = ['Straße', 'STRASSE', 'c', 'd', 'e', 'f']
+  const index = {
+    async exact(word) {
+      if (word === 'query') return []
+      peak = Math.max(peak, ++inFlight)
+      await new Promise((resolve) => setImmediate(resolve))
+      inFlight--
+      const createMatch = (keyText) => ({ keyText, keyOrdinal: BigInt(forms.indexOf(keyText)) })
+      if (word === 'Straße') return [createMatch(word), createMatch('STRASSE')]
+      if (word === 'STRASSE') return [createMatch(word), createMatch('Straße')]
+      return [createMatch(word)]
+    }
+  }
+  const result = await lookupDictionaryHeadwords(
+    [{ dictionaryId: 2, index }],
+    'query',
+    async () => forms
+  )
+  assert.equal(peak, 4)
+  assert.deepEqual(result.dictionaries.get(2).headwords, ['Straße', 'c', 'd', 'e', 'f'])
 })
 
 test('a single dictionary entry URL round-trips headwords and preserves the old exact URL', () => {

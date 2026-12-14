@@ -28,6 +28,7 @@ import {
   readDictionaryContextImage
 } from '../lib/dictionary-context-image'
 import {
+  dictionaryNoteTerms,
   matchDictionaryNoteHeadword,
   readDictionaryNoteLocation
 } from '../lib/dictionary-note-source'
@@ -229,27 +230,27 @@ export class DictionaryViewController extends BaseController {
 
     const page = this.getCurrentNotePage(view)
     if (!page) return
-    let sourceTerm = page.term
+    let relatedTerms = [page.term]
     try {
       const context = await this.resolveNoteSource(view, page, sourceDictionaryId)
       if (!context) return
-      sourceTerm = context.term
+      relatedTerms = dictionaryNoteTerms(page.term, context.term)
       await this.db.createDictionaryNote({
-        relatedTerms: [context.term],
+        relatedTerms,
         sourceDictionaryId:
           context.sourceDictionaryId === undefined ? null : String(context.sourceDictionaryId),
         sourceEntryTerm: context.term,
         excerpt: normalizedText
       })
-      this.notifyNoteCreated(context.term)
+      this.notifyNoteCreated(relatedTerms)
     } catch (error) {
       console.error('Failed to create a dictionary text note', error)
-      this.notifyNoteCreationFailed(error, [sourceTerm])
+      this.notifyNoteCreationFailed(error, relatedTerms)
     }
   }
 
-  private notifyNoteCreated(term: string): void {
-    const payload: DictionaryNoteCreationResultEvent = { status: 'success', relatedTerms: [term] }
+  private notifyNoteCreated(relatedTerms: string[]): void {
+    const payload: DictionaryNoteCreationResultEvent = { status: 'success', relatedTerms }
     this.notifyNoteCreationResult(payload)
   }
 
@@ -576,28 +577,28 @@ export class DictionaryViewController extends BaseController {
   ): Promise<void> {
     const page = this.getCurrentNotePage(view)
     if (!page) return
-    let term = page.term
+    let relatedTerms = [page.term]
     try {
       const resourceDictionaryId = parseDictionaryEntryResourceUrl(params.srcURL)?.dictionaryId
       const context = await this.resolveNoteSource(view, page, resourceDictionaryId, params)
       if (!context) return
-      term = context.term
+      relatedTerms = dictionaryNoteTerms(page.term, context.term)
 
       const image = await readDictionaryContextImage(view.webContents, params)
       const png = image && (await convertDictionaryContextImageToPng(image))
       if (!png) throw new Error('无法读取词典图片')
 
       await createDictionaryNoteWithImages(this.db, {
-        relatedTerms: [context.term],
+        relatedTerms,
         sourceDictionaryId:
           context.sourceDictionaryId === undefined ? null : String(context.sourceDictionaryId),
         sourceEntryTerm: context.term,
         imageBytes: [new Uint8Array(png)]
       })
-      this.notifyNoteCreated(term)
+      this.notifyNoteCreated(relatedTerms)
     } catch (error) {
       console.error('Failed to create a dictionary image note', error)
-      this.notifyNoteCreationFailed(error, [term])
+      this.notifyNoteCreationFailed(error, relatedTerms)
     }
   }
 

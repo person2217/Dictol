@@ -9,6 +9,7 @@ export class HunspellService {
   private sequence = 0
   private disposed = false
   private reportedLookupFailure = false
+  private enabledPaths?: string[]
   private readonly pending = new Map<
     number,
     { resolve: (result: HunspellResult) => void; reject: (error: Error) => void }
@@ -19,8 +20,19 @@ export class HunspellService {
     private readonly workerPath = join(__dirname, 'hunspell-worker.js')
   ) {}
 
-  list(): HunspellSourceSetting[] {
-    return this.config.load().hunspell
+  async list(): Promise<HunspellSourceSetting[]> {
+    const sources = this.config.load().hunspell
+    return Promise.all(
+      sources.map(async (source) => {
+        if (!source.enabled) return source
+        try {
+          await this.request({ action: 'open', path: source.path })
+          return source
+        } catch (error) {
+          return { ...source, loadError: error instanceof Error ? error.message : String(error) }
+        }
+      })
+    )
   }
 
   async add(path: string): Promise<HunspellSourceSetting> {
@@ -35,13 +47,14 @@ export class HunspellService {
         ? sources.map((source) => (source.path === entry.path ? entry : source))
         : [...sources, entry]
     })
+    this.enabledPaths = undefined
     this.reportedLookupFailure = false
     return entry
   }
 
   async setEnabled(path: string, enabled: boolean): Promise<void> {
     if (enabled) {
-      if (!this.list().some((source) => source.path === path))
+      if (!this.config.load().hunspell.some((source) => source.path === path))
         throw new Error('Hunspell 规则不存在')
       await this.request({ action: 'open', path })
       this.reportedLookupFailure = false
@@ -55,6 +68,7 @@ export class HunspellService {
         source.path === path ? { ...source, enabled } : source
       )
     })
+    this.enabledPaths = undefined
     if (!enabled) this.forget(path)
   }
 
@@ -64,17 +78,19 @@ export class HunspellService {
       ...config,
       hunspell: config.hunspell.filter((source) => source.path !== path)
     })
+    this.enabledPaths = undefined
     this.forget(path)
   }
 
   getBaseForms = async (word: string): Promise<string[]> => {
     if (this.disposed || !isHunspellWord(word)) return []
-    const paths = this.list()
-      .filter((source) => source.enabled)
+    this.enabledPaths ??= this.config
+      .load()
+      .hunspell.filter((source) => source.enabled)
       .map((source) => source.path)
-    if (paths.length === 0) return []
+    if (this.enabledPaths.length === 0) return []
     try {
-      const result = await this.request({ action: 'lookup', paths, word })
+      const result = await this.request({ action: 'lookup', paths: this.enabledPaths, word })
       return result.action === 'lookup' ? result.forms : []
     } catch (error) {
       if (!this.reportedLookupFailure && !this.disposed) {

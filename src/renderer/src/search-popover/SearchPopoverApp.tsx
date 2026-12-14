@@ -128,14 +128,15 @@ export function SearchPopoverApp(): React.JSX.Element {
 
   const openSelectedItem = (): void => {
     const item = payload.items[selectedIndex]
-    if (item && (explicitIndex >= 0 || (!query.trim() && item.recent))) {
+    if (matchesCurrentQuery && item && (explicitIndex >= 0 || (!query.trim() && item.recent))) {
       window.dictolSearchPopover.select(item.word)
       return
     }
     window.dictolSearchPopover.submit(query)
   }
 
-  const hasSuggestions = payload.items.length > 0 || payload.status !== undefined
+  const hasSuggestions =
+    matchesCurrentQuery && (payload.items.length > 0 || payload.status !== undefined)
   const selectedScope = payload.scopes.find((scope) => scope.id === scopeId) ?? payload.scopes[0]!
 
   return (
