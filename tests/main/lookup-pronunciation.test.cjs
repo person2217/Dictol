@@ -35,7 +35,8 @@ function createRenderer() {
   const spoken = []
   const canceled = []
   const tts = {
-    speak(word) {
+    speak(word, _listener, options) {
+      assert.equal(options.trigger, 'auto')
       spoken.push(word)
       return () => canceled.push(word)
     }
@@ -211,6 +212,68 @@ test('older settings default to silence and preserve the saved pronunciation cho
 
   store.save({ ...config, tts: { ...saved, autoPronounceOnLookup: false } })
   assert.equal(new AppConfigStore(configPath).load().tts.autoPronounceOnLookup, false)
+})
+
+test('only automatic system speech waits and pending speech can be canceled', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const spoken = []
+  const window = new EventTarget()
+  window.SpeechSynthesisUtterance = class {
+    constructor(text) {
+      this.text = text
+    }
+  }
+  window.speechSynthesis = Object.assign(new EventTarget(), {
+    getVoices: () => [{ localService: true, lang: 'en', default: true }],
+    speak: ({ text }) => spoken.push(text),
+    cancel() {}
+  })
+  let engine = 'system'
+  const ipcRenderer = {
+    invoke(channel, id, text) {
+      if (channel === 'tts:get-config') return Promise.resolve({ engine })
+      assert.equal(channel, 'tts:synthesize')
+      spoken.push(text)
+      return deferred().promise
+    }
+  }
+  const { createTtsPlayback } = load('src/preload/tts.ts', {
+    require: (id) => (id === 'electron' ? { ipcRenderer } : require(id)),
+    window,
+    document: new EventTarget(),
+    SpeechSynthesisUtterance: window.SpeechSynthesisUtterance,
+    crypto,
+    setTimeout,
+    clearTimeout
+  })
+  const playback = createTtsPlayback()
+  const auto = async (word) => {
+    playback.speak(word, () => {}, { trigger: 'auto' })
+    await nextTurn()
+  }
+  await auto('old')
+  t.mock.timers.tick(100)
+  await auto('new')
+  t.mock.timers.tick(149)
+  await nextTurn()
+  assert.deepEqual(spoken, [])
+  t.mock.timers.tick(1)
+  await nextTurn()
+  assert.deepEqual(spoken, ['new'])
+
+  await auto('pending')
+  playback.speak('manual', () => {})
+  await nextTurn()
+  assert.deepEqual(spoken, ['new', 'manual'])
+  await auto('hidden')
+  window.dispatchEvent(new Event('pagehide'))
+  t.mock.timers.tick(150)
+  await nextTurn()
+  assert.deepEqual(spoken, ['new', 'manual'])
+
+  engine = 'elevenlabs'
+  await auto('online')
+  assert.deepEqual(spoken, ['new', 'manual', 'online'])
 })
 
 test('cleanup for an old lookup leaves the newer playback active', async () => {

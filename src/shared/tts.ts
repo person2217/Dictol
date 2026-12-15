@@ -31,7 +31,15 @@ export type TtsState = 'waiting' | 'playing' | 'completed' | 'aborted' | 'error'
 
 export type TtsStateListener = (state: TtsState, message?: string) => void
 
+export type TtsPlaybackOptions = {
+  trigger?: 'manual' | 'auto'
+}
+
 export type TtsPlayback = {
-  speak: (text: string, onStateChange: TtsStateListener) => (() => void) | undefined
+  speak: (
+    text: string,
+    onStateChange: TtsStateListener,
+    options?: TtsPlaybackOptions
+  ) => (() => void) | undefined
   stop: () => void
 }

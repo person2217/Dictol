@@ -24,8 +24,12 @@ export function useAutoPronounce(
     if (!ready || !word) return
 
     lastWord = word
-    cancel = tts.speak(word, (state, message) => {
-      if (state === 'error') console.warn('Failed to pronounce lookup word', message)
-    })
+    cancel = tts.speak(
+      word,
+      (state, message) => {
+        if (state === 'error') console.warn('Failed to pronounce lookup word', message)
+      },
+      { trigger: 'auto' }
+    )
   }, [tts, word, ready, requestId])
 }
