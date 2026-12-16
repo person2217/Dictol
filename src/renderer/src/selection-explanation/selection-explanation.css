@@ -11,7 +11,18 @@ body,
 
 .selection-explanation-word-input {
   field-sizing: content;
+  interpolate-size: allow-keywords;
+  width: fit-content;
+  transition:
+    width 150ms ease-out,
+    border-color 150ms,
+    background-color 150ms;
   min-width: 2ch;
+}
+
+.selection-explanation-word-input:focus {
+  width: 120px;
+  min-width: 0;
 }
 
 .selection-explanation-window {
@@ -116,6 +127,10 @@ body,
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .selection-explanation-word-input {
+    transition: none;
+  }
+
   .ocr-explanation-skeleton {
     animation: none;
   }

@@ -42,7 +42,7 @@ export function SelectionExplanationHeader({
           >
             <input
               aria-label="查找词条"
-              className="selection-explanation-word-input h-7 max-w-full rounded border border-transparent bg-transparent px-1.5 text-sm font-semibold outline-none transition-colors hover:border-primary/60 hover:bg-primary/5 focus:border-primary focus:bg-primary/5"
+              className="selection-explanation-word-input h-7 max-w-full rounded border border-transparent bg-transparent px-1.5 text-sm font-semibold outline-none hover:border-primary/60 hover:bg-primary/5 focus:border-primary focus:bg-primary/5"
               defaultValue={title}
               maxLength={200}
               name="word"
