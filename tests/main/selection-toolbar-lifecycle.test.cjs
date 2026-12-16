@@ -52,6 +52,17 @@ async function setup(
   const contextCaptures = []
   const ipcMain = new EventEmitter()
   ipcMain.handle = () => {}
+  class TestBrowserWindow extends EventEmitter {
+    static getFocusedWindow() {
+      return undefined
+    }
+    setIgnoreMouseEvents(ignore) {
+      this.ignoresMouseEvents = ignore
+    }
+    setOpacity(value) {
+      this.opacity = value
+    }
+  }
   class TestNativeSelectionPanel extends EventEmitter {}
   const runtime = {
     mainWindow: { isDestroyed: () => false, webContents: { id: 1 } },
@@ -77,7 +88,8 @@ async function setup(
       isSelectionExplanationPinned: () => false,
       createSelectionToolbarWindow() {
         if (this.selectionToolbarWindow) return this.selectionToolbarWindow
-        const window = platform === 'darwin' ? new TestNativeSelectionPanel() : new EventEmitter()
+        const window =
+          platform === 'darwin' ? new TestNativeSelectionPanel() : new TestBrowserWindow()
         const webContents = new EventEmitter()
         Object.assign(webContents, {
           id: 10 + windows.length,
@@ -97,8 +109,6 @@ async function setup(
           getSize: () => [300, 44],
           setSize: () => {},
           setBounds: () => {},
-          setIgnoreMouseEvents: () => {},
-          setOpacity: () => {},
           hide: () => {
             window.visible = false
             window.emit('hide')
@@ -134,7 +144,7 @@ async function setup(
       }
     },
     electron: {
-      BrowserWindow: { getFocusedWindow: () => undefined },
+      BrowserWindow: TestBrowserWindow,
       ipcMain
     },
     '../native-selection-panel': { NativeSelectionPanel: TestNativeSelectionPanel },
@@ -207,6 +217,18 @@ async function setup(
     contextCaptures
   }
 }
+
+test('win32: toolbar accepts mouse input only while visually shown', async () => {
+  const { toolbar, select, show, windows } = await setup('win32')
+  select()
+  const window = windows[0]
+  show(window)
+  assert.equal(window.opacity, 1)
+  assert.equal(window.ignoresMouseEvents, false)
+  toolbar.hideToolbar()
+  assert.equal(window.opacity, 0)
+  assert.equal(window.ignoresMouseEvents, true)
+})
 
 for (const platform of ['darwin', 'win32']) {
   test(`${platform}: only a toolbar lookup or shortcut reads context before showing the explanation`, async () => {

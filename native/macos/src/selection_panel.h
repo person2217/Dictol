@@ -2,10 +2,13 @@
 
 #include <stdbool.h>
 
-enum {
-  kToolbarPanel = 0,
-  kPanelCount = kToolbarPanel + 1,
-};
+typedef struct {
+  bool resizable;
+  bool movable;
+  bool floating;
+  bool ignoresMouseEvents;
+  bool enableLargerThanScreen;
+} DictolPanelOptions;
 
 typedef enum {
   kPanelEventShow = 1,
@@ -55,9 +58,10 @@ DictolPanelStatus dictol_attach_liquid_glass(void *view, const DictolGlassConfig
                                              bool *attached);
 DictolPanelStatus dictol_panel_attach_liquid_glass(int panelId, const DictolGlassConfig *config,
                                                    bool *attached);
+DictolPanelStatus dictol_is_native_window_visible(void *view, bool *visible);
 DictolPanelStatus dictol_configure_electron_panel(void *view);
-DictolPanelStatus dictol_panel_create(int panelId, void *view, bool resizable, bool movable,
-                                     DictolPanelNotify notify);
+DictolPanelStatus dictol_panel_create(void *view, DictolPanelOptions options,
+                                     DictolPanelNotify notify, int *createdId);
 DictolPanelStatus dictol_panel_destroy(int panelId);
 // Show and hide events report visibility transitions.
 DictolPanelStatus dictol_panel_show(int panelId);

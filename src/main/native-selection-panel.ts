@@ -1,9 +1,4 @@
-import {
-  BrowserWindow,
-  type Rectangle,
-  type IgnoreMouseEventsOptions,
-  type WebContents
-} from 'electron'
+import { BrowserWindow, type Rectangle, type WebContents } from 'electron'
 import { EventEmitter } from 'node:events'
 import {
   attachSelectionPanelLiquidGlass,
@@ -15,13 +10,11 @@ import {
   setSelectionPanelBounds,
   showSelectionPanel,
   showSelectionPanelDisableMenu,
+  type SelectionPanelOptions,
   type LiquidGlassOptions
 } from '@dictol/macos-native'
 
-export type SelectionPanelId = 'toolbar'
 type NativePanelEvent = 'show' | 'hide' | 'resize' | 'resize-end' | 'move'
-
-const PANEL_IDS: Record<SelectionPanelId, number> = { toolbar: 0 }
 
 /**
  * Presents a hidden Electron BrowserWindow's renderer tree in a genuine AppKit
@@ -29,21 +22,19 @@ const PANEL_IDS: Record<SelectionPanelId, number> = { toolbar: 0 }
  * native panel is the only visible/top-level surface.
  */
 export class NativeSelectionPanel extends EventEmitter {
+  private readonly panelId: number
   private destroyed = false
 
   constructor(
     readonly host: BrowserWindow,
-    readonly panelId: SelectionPanelId,
-    options: { resizable: boolean; movable: boolean }
+    options: SelectionPanelOptions
   ) {
     super()
-    createSelectionPanel(
-      PANEL_IDS[panelId],
+    this.panelId = createSelectionPanel(
       host.getNativeWindowHandle(),
-      options.resizable,
-      options.movable,
+      options,
       (error: Error | null, event: string) => {
-        if (error || !isNativePanelEvent(event)) return
+        if (this.destroyed || error || !isNativePanelEvent(event)) return
         // Native geometry events go back to the hidden owner only.
         if (event === 'move' || event === 'resize-end') this.syncHostFrame()
         this.emit(event)
@@ -60,7 +51,7 @@ export class NativeSelectionPanel extends EventEmitter {
     if (this.destroyed) return
     this.destroyed = true
     try {
-      destroySelectionPanel(PANEL_IDS[this.panelId])
+      destroySelectionPanel(this.panelId)
     } catch (error) {
       console.error('Failed to destroy native selection panel after host closed', error)
     }
@@ -80,15 +71,20 @@ export class NativeSelectionPanel extends EventEmitter {
   }
 
   isVisible(): boolean {
-    return !this.isDestroyed() && (selectionPanelState(PANEL_IDS[this.panelId]) & 1) !== 0
+    return !this.isDestroyed() && (selectionPanelState(this.panelId) & 1) !== 0
   }
 
   isFocused(): boolean {
-    return !this.isDestroyed() && (selectionPanelState(PANEL_IDS[this.panelId]) & 2) !== 0
+    return !this.isDestroyed() && (selectionPanelState(this.panelId) & 2) !== 0
   }
 
   getBounds(): Rectangle {
-    return getSelectionPanelBounds(PANEL_IDS[this.panelId])
+    return getSelectionPanelBounds(this.panelId)
+  }
+
+  getContentBounds(): Rectangle {
+    // The borderless panel's content fills its entire frame.
+    return this.getBounds()
   }
 
   getSize(): [number, number] {
@@ -103,7 +99,7 @@ export class NativeSelectionPanel extends EventEmitter {
   setBounds(bounds: Rectangle, _animate?: boolean): void {
     void _animate
     if (this.isDestroyed()) return
-    setSelectionPanelBounds(PANEL_IDS[this.panelId], bounds)
+    setSelectionPanelBounds(this.panelId, bounds)
   }
 
   setSize(width: number, height: number, _animate?: boolean): void {
@@ -113,7 +109,7 @@ export class NativeSelectionPanel extends EventEmitter {
   }
 
   show(): void {
-    if (!this.isDestroyed()) showSelectionPanel(PANEL_IDS[this.panelId])
+    if (!this.isDestroyed()) showSelectionPanel(this.panelId)
   }
 
   showInactive(): void {
@@ -121,38 +117,26 @@ export class NativeSelectionPanel extends EventEmitter {
   }
 
   hide(): void {
-    if (!this.isDestroyed()) hideSelectionPanel(PANEL_IDS[this.panelId])
+    if (!this.isDestroyed()) hideSelectionPanel(this.panelId)
   }
 
   showDisableSelectionMenu(enabled: boolean): boolean {
-    return !this.isDestroyed() && showSelectionPanelDisableMenu(PANEL_IDS[this.panelId], enabled)
+    return !this.isDestroyed() && showSelectionPanelDisableMenu(this.panelId, enabled)
   }
 
   attachLiquidGlass(options?: LiquidGlassOptions): boolean {
-    return !this.isDestroyed() && attachSelectionPanelLiquidGlass(PANEL_IDS[this.panelId], options)
-  }
-
-  setOpacity(opacity: number): void {
-    if (!this.isDestroyed()) this.host.setOpacity(opacity)
-  }
-
-  setIgnoreMouseEvents(ignore: boolean, options?: IgnoreMouseEventsOptions): void {
-    if (!this.isDestroyed()) this.host.setIgnoreMouseEvents(ignore, options)
+    return !this.isDestroyed() && attachSelectionPanelLiquidGlass(this.panelId, options)
   }
 
   loadURL(url: string): Promise<void> {
     return this.host.loadURL(url)
   }
 
-  setBackgroundColor(color: string): void {
-    if (!this.isDestroyed()) this.host.setBackgroundColor(color)
-  }
-
   destroy(): void {
     if (this.destroyed) return
     this.destroyed = true
     this.host.removeListener('closed', this.handleHostClosed)
-    destroySelectionPanel(PANEL_IDS[this.panelId])
+    destroySelectionPanel(this.panelId)
     this.host.destroy()
     this.emit('closed')
     this.removeAllListeners()
@@ -160,7 +144,7 @@ export class NativeSelectionPanel extends EventEmitter {
 
   private syncHostFrame(): void {
     if (this.isDestroyed()) return
-    const bounds = getSelectionPanelBounds(PANEL_IDS[this.panelId])
+    const bounds = getSelectionPanelBounds(this.panelId)
     this.host.setBounds(bounds, false)
   }
 }

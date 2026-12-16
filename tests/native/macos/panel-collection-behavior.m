@@ -118,7 +118,12 @@ int main(int argc, char **argv) {
 
     // The bridge accepts an NSView handle. A different live Objective-C object
     // should be rejected before sending it view-specific messages.
-    assert(dictol_panel_create(kToolbarPanel, (__bridge void *)sibling, false, false, NULL) ==
+    int toolbarId, highlightId;
+    DictolPanelOptions toolbarOptions = {0};
+    DictolPanelOptions highlightOptions = {
+      .floating = true, .ignoresMouseEvents = true, .enableLargerThanScreen = true
+    };
+    assert(dictol_panel_create((__bridge void *)sibling, toolbarOptions, NULL, &toolbarId) ==
            kPanelInvalidTarget);
     if (hasLocalSetter) {
       sibling.contentView = [[TestFlippedView alloc] initWithFrame:sibling.contentView.frame];
@@ -128,11 +133,29 @@ int main(int argc, char **argv) {
     sibling.opaque = YES;
     sibling.backgroundColor = NSColor.redColor;
     content.autoresizingMask = NSViewMinXMargin;
-    assert(dictol_panel_create(kToolbarPanel, (__bridge void *)content, false, false, NULL) == kPanelOK);
+    assert(dictol_panel_create((__bridge void *)content, toolbarOptions, NULL, &toolbarId) == kPanelOK);
     assert(sibling.contentView != content);
     assert((content.window.collectionBehavior & NSWindowCollectionBehaviorIgnoresCycle) != 0);
-    assert(dictol_panel_show(kToolbarPanel) == kPanelOK);
+    assert(dictol_panel_show(toolbarId) == kPanelOK);
     assert(!content.window.canBecomeKeyWindow && !content.window.isKeyWindow);
+    assert(content.window.level == NSScreenSaverWindowLevel && !content.window.ignoresMouseEvents);
+    NSPanel *host = make_panel(parent);
+    NSView *highlight = host.contentView;
+    assert(dictol_panel_create((__bridge void *)highlight, highlightOptions, NULL, &highlightId) == kPanelOK);
+    assert(highlightId != toolbarId);
+    assert(dictol_panel_set_bounds(highlightId, 140, 2, 58, 21) == kPanelOK);
+    NSRect requestedFrame = highlight.window.frame;
+    assert(dictol_panel_show(highlightId) == kPanelOK);
+    assert(NSEqualRects(highlight.window.frame, requestedFrame));
+    assert(highlight.window.level == NSFloatingWindowLevel && highlight.window.ignoresMouseEvents);
+    assert(highlight.window.collectionBehavior == content.window.collectionBehavior);
+    assert(!(highlight.window.collectionBehavior & NSWindowCollectionBehaviorCanJoinAllSpaces));
+    assert(!highlight.window.canBecomeKeyWindow && !highlight.window.isKeyWindow);
+    assert(dictol_panel_hide(highlightId) == kPanelOK);
+    assert(content.window.isVisible);
+    assert(dictol_panel_destroy(highlightId) == kPanelOK);
+    assert(highlight.window == host);
+    assert(dictol_panel_show(highlightId) == kPanelInvalidTarget);
     NSRect visible = content.window.screen.visibleFrame;
     NSRect primary = NSScreen.screens.firstObject.frame;
     Method popup = class_getInstanceMethod(NSMenu.class, @selector(popUpMenuPositioningItem:atLocation:inView:));
@@ -140,17 +163,17 @@ int main(int argc, char **argv) {
     for (int atBottom = 0; atBottom < 2; atBottom++) {
       expect_menu_above = atBottom != 0;
       CGFloat toolbarBottom = expect_menu_above ? NSMinY(visible) : NSMidY(visible);
-      assert(dictol_panel_set_bounds(kToolbarPanel, NSMaxX(visible) - 100,
+      assert(dictol_panel_set_bounds(toolbarId, NSMaxX(visible) - 100,
                                      NSMaxY(primary) - toolbarBottom - 100, 100, 100) == kPanelOK);
       for (int choice = 0; choice < 2; choice++) {
         test_menu_selection = choice != 0;
         bool selected = !test_menu_selection;
-        assert(dictol_panel_show_disable_menu(kToolbarPanel, test_menu_selection, &selected) == kPanelOK);
+        assert(dictol_panel_show_disable_menu(toolbarId, test_menu_selection, &selected) == kPanelOK);
         assert(selected == test_menu_selection);
       }
     }
     method_setImplementation(popup, originalPopup);
-    assert(dictol_panel_destroy(kToolbarPanel) == kPanelOK);
+    assert(dictol_panel_destroy(toolbarId) == kPanelOK);
     assert(sibling.contentView == content);
     assert(sibling.hasShadow && sibling.opaque);
     assert([sibling.backgroundColor isEqual:NSColor.redColor]);

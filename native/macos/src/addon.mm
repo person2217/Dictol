@@ -2,6 +2,8 @@
 #include <node_api.h>
 #include <pthread.h>
 #include <cmath>
+#include <climits>
+#include <unordered_map>
 #include <cstring>
 #include "selection_panel.h"
 
@@ -16,8 +18,11 @@ static const char *event_name(DictolPanelEvent event) {
   return nullptr;
 }
 
-static napi_threadsafe_function panelCallback;
-static napi_env panelOwner;
+struct PanelCallback {
+  napi_env owner;
+  napi_threadsafe_function function;
+};
+static std::unordered_map<int, PanelCallback> callbacks;
 
 static void deliver_event(napi_env env, napi_value callback, void *, void *data) {
   if (!env) return; // Queued events can be discarded during environment teardown.
@@ -29,25 +34,25 @@ static void deliver_event(napi_env env, napi_value callback, void *, void *data)
   napi_call_function(env, receiver, callback, 2, args, &result);
 }
 
-static void notify(int, DictolPanelEvent event) {
-  if (panelCallback && event_name(event)) {
+static void notify(int panelId, DictolPanelEvent event) {
+  auto entry = callbacks.find(panelId);
+  if (entry != callbacks.end() && event_name(event)) {
     // AppKit delegates may run inside setFrame:, but JavaScript receives these
     // notifications through the event-loop queue after the native call returns.
-    napi_call_threadsafe_function(panelCallback, reinterpret_cast<void *>(static_cast<uintptr_t>(event)),
+    napi_call_threadsafe_function(entry->second.function, reinterpret_cast<void *>(static_cast<uintptr_t>(event)),
                                   napi_tsfn_nonblocking);
   }
 }
 
-static void release_callback() {
-  if (panelCallback) napi_release_threadsafe_function(panelCallback, napi_tsfn_abort);
-  panelCallback = nullptr;
-  panelOwner = nullptr;
-}
-
 static void cleanup(void *data) {
-  if (panelOwner == data) {
-    dictol_panel_destroy(kToolbarPanel);
-    release_callback();
+  for (auto it = callbacks.begin(); it != callbacks.end();) {
+    if (it->second.owner == data) {
+      dictol_panel_destroy(it->first);
+      napi_release_threadsafe_function(it->second.function, napi_tsfn_abort);
+      it = callbacks.erase(it);
+    } else {
+      ++it;
+    }
   }
 }
 
@@ -83,13 +88,18 @@ enum Operation {
   SetBounds,
   IsGlassSupported,
   AttachGlass,
-  AttachPanelGlass
+  AttachPanelGlass,
+  IsNativeWindowVisible
 };
+
+static bool takes_view_handle(Operation op) {
+  return op == Configure || op == Create || op == AttachGlass || op == IsNativeWindowVisible;
+}
 
 static void throw_panel_error(napi_env env, Operation op, DictolPanelStatus status) {
   switch (status) {
     case kPanelInvalidTarget:
-      if (op == Configure || op == Create || op == AttachGlass) {
+      if (takes_view_handle(op)) {
         napi_throw_error(env, "ERR_PANEL_INVALID_HOST", op == Configure
             ? "Expected the content view of an Electron panel"
             : "Expected an Electron window content view");
@@ -127,7 +137,7 @@ static napi_value invoke(napi_env env, napi_callback_info info) {
     throw_panel_error(env, op, kPanelWrongThread);
     return nullptr;
   }
-  const size_t counts[] = {1, 5, 1, 1, 1, 2, 1, 1, 2, 0, 10, 10};
+  const size_t counts[] = {1, 7, 1, 1, 1, 2, 1, 1, 2, 0, 10, 10, 1};
   if (argc != counts[op]) {
     napi_throw_type_error(env, nullptr, "Invalid panel argument count");
     return nullptr;
@@ -137,15 +147,24 @@ static napi_value invoke(napi_env env, napi_callback_info info) {
     return result;
   }
   void *view = nullptr;
-  bool flag = false, movable = false;
+  bool flag = false;
+  DictolPanelOptions options = {};
+  int panelId = 0;
   double id = 0, values[4] = {};
   DictolGlassConfig glassConfig = {};
-  if (op != Configure && op != AttachGlass && (!number(env, args[0], &id) || id != kToolbarPanel)) {
-    napi_throw_type_error(env, nullptr, "Unknown selection panel id");
-    return nullptr;
+  if (!takes_view_handle(op)) {
+    if (!number(env, args[0], &id) || id < 1 || id > INT_MAX || id != std::floor(id)) {
+      napi_throw_type_error(env, nullptr, "Invalid selection panel id");
+      return nullptr;
+    }
+    panelId = static_cast<int>(id);
+    auto entry = callbacks.find(panelId);
+    if (entry == callbacks.end() || entry->second.owner != env) {
+      throw_panel_error(env, op, kPanelInvalidTarget);
+      return nullptr;
+    }
   }
-  if ((op == Configure || op == Create || op == AttachGlass) &&
-      !handle(env, args[op == Create ? 1 : 0], &view)) {
+  if (takes_view_handle(op) && !handle(env, args[0], &view)) {
     napi_throw_type_error(env, nullptr, "Expected a non-null macOS NSView handle buffer");
     return nullptr;
   }
@@ -173,16 +192,19 @@ static napi_value invoke(napi_env env, napi_callback_info info) {
     }
     glassConfig.style = static_cast<DictolGlassStyle>(static_cast<int>(styleValue));
   }
-  if (op == Menu || op == Create) {
-    size_t index = op == Create ? 2 : 1;
-    if (!is_type(env, args[index], napi_boolean) ||
-        napi_get_value_bool(env, args[index], &flag) != napi_ok ||
-        (op == Create && (!is_type(env, args[3], napi_boolean) ||
-          napi_get_value_bool(env, args[3], &movable) != napi_ok ||
-          !is_type(env, args[4], napi_function)))) {
-      napi_throw_type_error(env, nullptr, "Invalid panel options or callback");
-      return nullptr;
-    }
+  if (op == Menu && napi_get_value_bool(env, args[1], &flag) != napi_ok) {
+    napi_throw_type_error(env, nullptr, "Expected menu enabled flag");
+    return nullptr;
+  }
+  if (op == Create &&
+      (napi_get_value_bool(env, args[1], &options.resizable) != napi_ok ||
+       napi_get_value_bool(env, args[2], &options.movable) != napi_ok ||
+       napi_get_value_bool(env, args[3], &options.floating) != napi_ok ||
+       napi_get_value_bool(env, args[4], &options.ignoresMouseEvents) != napi_ok ||
+       napi_get_value_bool(env, args[5], &options.enableLargerThanScreen) != napi_ok ||
+       !is_type(env, args[6], napi_function))) {
+    napi_throw_type_error(env, nullptr, "Invalid panel options or callback");
+    return nullptr;
   }
   if (op == SetBounds) {
     const char *keys[] = {"x", "y", "width", "height"};
@@ -201,48 +223,59 @@ static napi_value invoke(napi_env env, napi_callback_info info) {
   }
   DictolPanelStatus status = kPanelOK;
   switch (op) {
+    case IsNativeWindowVisible: {
+      bool visible;
+      status = dictol_is_native_window_visible(view, &visible);
+      if (status != kPanelOK) break;
+      napi_get_boolean(env, visible, &result);
+      return result;
+    }
     case Configure: status = dictol_configure_electron_panel(view); break;
     case Create: {
-      if (panelCallback) {
-        napi_throw_error(env, nullptr, "Selection panel already exists");
-        return nullptr;
-      }
+      napi_threadsafe_function panelCallback;
       napi_value name;
       napi_create_string_utf8(env, "SelectionPanel", NAPI_AUTO_LENGTH, &name);
-      if (napi_create_threadsafe_function(env, args[4], nullptr, name, 0, 1, nullptr, nullptr,
+      if (napi_create_threadsafe_function(env, args[6], nullptr, name, 0, 1, nullptr, nullptr,
                                          nullptr, deliver_event, &panelCallback) != napi_ok) {
         napi_throw_error(env, nullptr, "Could not create panel callback");
         return nullptr;
       }
-      panelOwner = env;
       // An idle panel must not keep the Node environment alive.
       napi_unref_threadsafe_function(env, panelCallback);
-      status = dictol_panel_create(kToolbarPanel, view, flag, movable, notify);
-      if (status != kPanelOK) release_callback();
-      break;
+      status = dictol_panel_create(view, options, notify, &panelId);
+      if (status != kPanelOK) {
+        napi_release_threadsafe_function(panelCallback, napi_tsfn_abort);
+        break;
+      }
+      callbacks.emplace(panelId, PanelCallback{env, panelCallback});
+      napi_create_int32(env, panelId, &result);
+      return result;
     }
     case Destroy:
-      status = dictol_panel_destroy(kToolbarPanel);
-      if (status == kPanelOK) release_callback();
+      status = dictol_panel_destroy(panelId);
+      if (status == kPanelOK) {
+        napi_release_threadsafe_function(callbacks.at(panelId).function, napi_tsfn_abort);
+        callbacks.erase(panelId);
+      }
       break;
-    case Show: status = dictol_panel_show(kToolbarPanel); break;
-    case Hide: status = dictol_panel_hide(kToolbarPanel); break;
+    case Show: status = dictol_panel_show(panelId); break;
+    case Hide: status = dictol_panel_hide(panelId); break;
     case Menu: {
       bool selected;
-      status = dictol_panel_show_disable_menu(kToolbarPanel, flag, &selected);
+      status = dictol_panel_show_disable_menu(panelId, flag, &selected);
       if (status != kPanelOK) break;
       napi_get_boolean(env, selected, &result);
       return result;
     }
     case State: {
       unsigned int state;
-      status = dictol_panel_state(kToolbarPanel, &state);
+      status = dictol_panel_state(panelId, &state);
       if (status != kPanelOK) break;
       napi_create_uint32(env, state, &result);
       return result;
     }
     case Bounds: {
-      status = dictol_panel_bounds(kToolbarPanel, values);
+      status = dictol_panel_bounds(panelId, values);
       if (status != kPanelOK) break;
       const char *keys[] = {"x", "y", "width", "height"};
       napi_create_object(env, &result);
@@ -254,7 +287,7 @@ static napi_value invoke(napi_env env, napi_callback_info info) {
       return result;
     }
     case SetBounds:
-      status = dictol_panel_set_bounds(kToolbarPanel, values[0], values[1], values[2], values[3]); break;
+      status = dictol_panel_set_bounds(panelId, values[0], values[1], values[2], values[3]); break;
     case IsGlassSupported:
       break;
     case AttachGlass: {
@@ -266,7 +299,7 @@ static napi_value invoke(napi_env env, napi_callback_info info) {
     }
     case AttachPanelGlass: {
       bool attached = false;
-      status = dictol_panel_attach_liquid_glass(kToolbarPanel, &glassConfig, &attached);
+      status = dictol_panel_attach_liquid_glass(panelId, &glassConfig, &attached);
       if (status != kPanelOK) break;
       napi_get_boolean(env, attached, &result);
       return result;
@@ -284,8 +317,8 @@ static napi_value initialize(napi_env env, napi_value exports) {
   const char *names[] = {"configureElectronPanel", "createSelectionPanel", "destroySelectionPanel",
     "showSelectionPanel", "hideSelectionPanel", "showSelectionPanelDisableMenu", "selectionPanelState",
     "getSelectionPanelBounds", "setSelectionPanelBounds", "isLiquidGlassSupported",
-    "attachLiquidGlass", "attachSelectionPanelLiquidGlass"};
-  for (uintptr_t index = 0; index < 12; index++) {
+    "attachLiquidGlass", "attachSelectionPanelLiquidGlass", "isNativeWindowVisible"};
+  for (uintptr_t index = 0; index < sizeof(names) / sizeof(names[0]); index++) {
     napi_value function;
     napi_create_function(env, names[index], NAPI_AUTO_LENGTH, invoke,
                           reinterpret_cast<void *>(index), &function);

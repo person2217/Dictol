@@ -1,4 +1,5 @@
-import { BrowserWindow, clipboard, Menu, shell, type Point } from 'electron'
+import { clipboard, Menu, shell, type BrowserWindow, type Point } from 'electron'
+import { isNativeWindowVisible } from '@dictol/macos-native'
 import type { AppRuntime, OcrLookupMode } from '../app-runtime'
 import type { DBService, DictionaryEntryGroup, DictionaryMatch } from '../db-service'
 import { captureTextUnderCursor } from '../ocr/ocr'
@@ -26,7 +27,6 @@ import {
 import { resolveEntryLinkWithAnchor } from '../resolve-entry-link'
 import { resolveRendererUrl } from '../output-path'
 import { hideSelectionWindow, showSelectionWindowInactive } from '../selection-window-behavior'
-import type { SelectionSurfaceWindow } from '../window-manager'
 import type { OcrSelection } from '../ocr/ocr-text'
 import {
   containsPoint,
@@ -572,7 +572,7 @@ export class SelectionExplanationAction {
 
   private showContextMenu(view: WebContentsViewManager, params: Electron.ContextMenuParams): void {
     const window = this.currentWindow
-    if (!(window instanceof BrowserWindow)) return
+    if (!window) return
     let items: Electron.MenuItemConstructorOptions[]
     if (params.hasImageContents) {
       items = [
@@ -640,7 +640,7 @@ export class SelectionExplanationAction {
     }
   }
 
-  private initializeExplanationWindow(): SelectionSurfaceWindow {
+  private initializeExplanationWindow(): BrowserWindow {
     const window = this.runtime.windowManager.createSelectionExplanationWindow()
     if (this.explanationWebContentsId === window.webContents.id) return window
     this.explanationWebContentsId = window.webContents.id
@@ -653,7 +653,11 @@ export class SelectionExplanationAction {
     })
     window.on('resize', () => this.rememberExplanationSize(window))
     window.on('will-move', () => this.cancelExplanationMove())
+    window.on('show', () => this.onVisibilityChange?.())
     window.on('hide', () => {
+      // Electron also emits hide when a macOS window is occluded or on another Space.
+      if (process.platform === 'darwin' && isNativeWindowVisible(window.getNativeWindowHandle()))
+        return
       this.modalInteractions = { count: 0 }
       window.webContents.send('selection-explanation:hide')
       this.cancelExplanationMove()
@@ -699,7 +703,7 @@ export class SelectionExplanationAction {
     })
   }
 
-  private showExplanationWindow(window: SelectionSurfaceWindow): void {
+  private showExplanationWindow(window: BrowserWindow): void {
     showSelectionWindowInactive(window, { mainWindowToKeepHidden: this.runtime.mainWindow })
     this.onVisibilityChange?.()
   }
@@ -1243,7 +1247,7 @@ export class SelectionExplanationAction {
     window.webContents.send('selection-explanation:update', this.explanationPayload)
   }
 
-  private positionExplanation(window: SelectionSurfaceWindow): void {
+  private positionExplanation(window: BrowserWindow): void {
     this.cancelExplanationMove()
     if (this.runtime.windowManager.isSelectionExplanationPinned()) return
     const anchor = this.anchor ?? createCursorAnchor()
@@ -1284,7 +1288,7 @@ export class SelectionExplanationAction {
     this.moveTimer = undefined
   }
 
-  private applyExplanationBounds(window: SelectionSurfaceWindow, bounds: Electron.Rectangle): void {
+  private applyExplanationBounds(window: BrowserWindow, bounds: Electron.Rectangle): void {
     this.applyingExplanationBounds = true
     try {
       window.setBounds(bounds, false)
@@ -1295,7 +1299,7 @@ export class SelectionExplanationAction {
     }
   }
 
-  private rememberExplanationSize(window: SelectionSurfaceWindow): void {
+  private rememberExplanationSize(window: BrowserWindow): void {
     if (window.isDestroyed() || this.applyingExplanationBounds) return
     const [width, height] = window.getSize()
     const appliedSize = this.appliedExplanationSize
@@ -1368,7 +1372,7 @@ export class SelectionExplanationAction {
     this.onCursorLookup = undefined
   }
 
-  get currentWindow(): SelectionSurfaceWindow | undefined {
+  get currentWindow(): BrowserWindow | undefined {
     const window = this.runtime.windowManager.selectionExplanationWindow
     return window && !window.isDestroyed() ? window : undefined
   }

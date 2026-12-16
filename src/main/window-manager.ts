@@ -77,8 +77,8 @@ export class WindowManager {
   readonly embedBrowserViews = new Map<string, WebContentsViewManager>()
   searchPopoverView: WebContentsViewManager | undefined
   selectionToolbarWindow: SelectionSurfaceWindow | undefined
-  selectionExplanationWindow: SelectionSurfaceWindow | undefined
-  private ocrHighlightWindow: BrowserWindow | undefined
+  selectionExplanationWindow: BrowserWindow | undefined
+  private ocrHighlightWindow: SelectionSurfaceWindow | undefined
   private ocrHighlightReady = false
   private ocrHighlightRequested = false
   private ocrHighlightBounds: Rectangle | undefined
@@ -322,7 +322,13 @@ export class WindowManager {
     })
     const surface: SelectionSurfaceWindow =
       process.platform === 'darwin'
-        ? new NativeSelectionPanel(window, 'toolbar', { resizable: false, movable: false })
+        ? new NativeSelectionPanel(window, {
+            resizable: false,
+            movable: false,
+            level: 'screen-saver',
+            ignoresMouseEvents: false,
+            enableLargerThanScreen: false
+          })
         : window
     if (surface instanceof NativeSelectionPanel && this.selectionLiquidGlassEnabled) {
       surface.attachLiquidGlass(SELECTION_TOOLBAR_GLASS_OPTIONS)
@@ -336,7 +342,7 @@ export class WindowManager {
     return surface
   }
 
-  createSelectionExplanationWindow(): SelectionSurfaceWindow {
+  createSelectionExplanationWindow(): BrowserWindow {
     if (this.selectionExplanationWindow && !this.selectionExplanationWindow.isDestroyed()) {
       return this.selectionExplanationWindow
     }
@@ -406,11 +412,10 @@ export class WindowManager {
     if (this.selectionLiquidGlassEnabled) {
       attachLiquidGlass(window.getNativeWindowHandle(), getSelectionPopupGlassOptions(true))
     }
-    window.setAlwaysOnTop(true, 'floating')
+    applySelectionWindowBehavior(window)
     this.ensureNativeAppearanceObserver()
-    const surface: SelectionSurfaceWindow = window
     const updateViewBounds = (): void => {
-      const [width, height] = surface.getContentSize()
+      const [width, height] = window.getContentSize()
       // Keep the native view below the renderer-owned divider instead of sharing its edge pixel.
       const viewTop =
         SELECTION_EXPLANATION_HEADER_HEIGHT +
@@ -426,19 +431,19 @@ export class WindowManager {
       })
     }
     this.updateSelectionExplanationViewBounds = updateViewBounds
-    surface.on('resize', updateViewBounds)
-    surface.on('closed', () => {
+    window.on('resize', updateViewBounds)
+    window.on('closed', () => {
       view.dispose()
       this.selectionExplanationSwitcherVisible = false
       this.updateSelectionExplanationViewBounds = undefined
       if (this.selectionExplanationView === view) this.selectionExplanationView = undefined
-      if (this.selectionExplanationWindow === surface) this.selectionExplanationWindow = undefined
+      if (this.selectionExplanationWindow === window) this.selectionExplanationWindow = undefined
     })
     updateViewBounds()
 
-    this.selectionExplanationWindow = surface
+    this.selectionExplanationWindow = window
     this.selectionExplanationView = view
-    return surface
+    return window
   }
 
   showOcrHighlight(bounds: Rectangle, quad?: Point[]): void {
@@ -460,12 +465,11 @@ export class WindowManager {
         : bounds
     if (!window || window.isDestroyed()) {
       this.ocrHighlightReady = false
-      const highlightWindow = new BrowserWindow({
+      const host = new BrowserWindow({
         ...windowBounds,
         show: false,
         frame: false,
         roundedCorners: false,
-        type: process.platform === 'darwin' ? 'panel' : undefined,
         enableLargerThanScreen: process.platform === 'darwin',
         transparent: true,
         backgroundColor: '#00000000',
@@ -474,13 +478,25 @@ export class WindowManager {
         resizable: false,
         movable: false,
         skipTaskbar: true,
-        alwaysOnTop: true,
+        alwaysOnTop: process.platform !== 'darwin',
         webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true }
       })
+      const highlightWindow =
+        process.platform === 'darwin'
+          ? new NativeSelectionPanel(host, {
+              resizable: false,
+              movable: false,
+              level: 'floating',
+              ignoresMouseEvents: true,
+              enableLargerThanScreen: true
+            })
+          : host
+      if (highlightWindow instanceof BrowserWindow) {
+        highlightWindow.setIgnoreMouseEvents(true)
+        highlightWindow.setAlwaysOnTop(true, 'floating')
+      }
       window = highlightWindow
       this.ocrHighlightWindow = highlightWindow
-      highlightWindow.setIgnoreMouseEvents(true)
-      applySelectionWindowBehavior(highlightWindow)
       void highlightWindow
         .loadURL(ocrHighlightPage)
         .then(() => {
@@ -502,12 +518,6 @@ export class WindowManager {
             this.ocrHighlightRequested = false
           }
         })
-      if (process.platform === 'darwin') {
-        highlightWindow.setVisibleOnAllWorkspaces(true, {
-          visibleOnFullScreen: true,
-          skipTransformProcessType: true
-        })
-      }
       highlightWindow.on('closed', () => {
         if (this.ocrHighlightWindow === highlightWindow) {
           this.ocrHighlightWindow = undefined
@@ -524,7 +534,7 @@ export class WindowManager {
   }
 
   private async paintOcrHighlight(
-    window: BrowserWindow,
+    window: SelectionSurfaceWindow,
     bounds: Rectangle,
     quad: Point[] | undefined,
     version: number
@@ -567,11 +577,7 @@ export class WindowManager {
       ) {
         showSelectionWindowInactive(window, { mainWindowToKeepHidden: this.mainWindow })
         const explanation = this.selectionExplanationWindow
-        if (
-          explanation instanceof BrowserWindow &&
-          !explanation.isDestroyed() &&
-          explanation.isVisible()
-        ) {
+        if (explanation && !explanation.isDestroyed() && explanation.isVisible()) {
           explanation.moveTop()
         }
       }
@@ -669,7 +675,7 @@ export class WindowManager {
         attachLiquidGlass(window.getNativeWindowHandle(), getSelectionPopupGlassOptions(false))
       }
     }
-    window.setAlwaysOnTop(true, 'floating')
+    applySelectionWindowBehavior(window)
     this.ensureNativeAppearanceObserver()
     window.on('closed', () => {
       if (this.selectionTranslationWindow === window) this.selectionTranslationWindow = undefined
