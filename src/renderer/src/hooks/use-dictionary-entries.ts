@@ -50,6 +50,7 @@ export function useDictionarySearch(
         })
     },
     enabled: normalizedPrefix.length > 0,
+    placeholderData: keepPreviousData,
     staleTime: 0,
     gcTime: 0
   })

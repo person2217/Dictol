@@ -358,9 +358,6 @@ export const SearchPanel = (): React.JSX.Element => {
                         {result.isBaseForm && (
                           <span className="shrink-0 text-xs text-primary">原形</span>
                         )}
-                        <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
-                          {result.dictionaryIds.length} 本
-                        </span>
                       </Button>
                     )}
                   </NavLink>

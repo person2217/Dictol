@@ -106,7 +106,7 @@ export const CompactTitleBarSearch = (): React.JSX.Element => {
         recent: true
       }))
     }
-    if (isSearchError || searchPending) return []
+    if (isSearchError) return []
     if (!results.length && normalizedQuery) {
       return [{ word: normalizedQuery, description: '查询原词及词形', recent: false }]
     }
@@ -115,7 +115,7 @@ export const CompactTitleBarSearch = (): React.JSX.Element => {
       description: '词典',
       recent: false
     }))
-  }, [history, isSearchError, normalizedQuery, query, results, searchPending])
+  }, [history, isSearchError, normalizedQuery, query, results])
 
   const showDelayedLoading =
     searchPending && suggestions.length === 0 && delayedLoadingQuery === normalizedQuery
