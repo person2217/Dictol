@@ -18,7 +18,8 @@ use mdict::{Mdd, Mdict, Mdx, Result};
         "lookup_all",
         "prefix",
         "extract"
-    ]))
+    ])),
+    group(ArgGroup::new("text_lookup").args(["lookup", "lookup_all"]))
 )]
 struct Cli {
     /// Print the decoded Header XML.
@@ -44,6 +45,10 @@ struct Cli {
     /// Look up every exact MDX key and print decoded text in file order.
     #[arg(short = 'L', long = "lookup-all", value_name = "KEY")]
     lookup_all: Option<String>,
+
+    /// Print @@@LINK= directives without following them (with -l or -L).
+    #[arg(long, requires = "text_lookup")]
+    no_follow: bool,
 
     /// Stream keys whose comparison value starts with PREFIX.
     #[arg(short = 'p', long = "prefix", value_name = "PREFIX")]
@@ -97,14 +102,21 @@ fn run(cli: Cli) -> Result<()> {
         }
     } else if let Some(query) = cli.lookup {
         let dictionary = Mdx::open(&cli.file)?;
-        if let Some(text) = dictionary.lookup_text(&query)? {
+        if let Some(key) = dictionary.find_key(&query)? {
+            let text =
+                dictionary.read_record_text(key.record_start, key.record_end, !cli.no_follow)?;
             print!("{text}");
         }
     } else if let Some(query) = cli.lookup_all {
         let dictionary = Mdx::open(&cli.file)?;
-        for text in dictionary.lookup_all_text(&query)? {
-            print!("{text}");
-        }
+        let text = dictionary
+            .find_keys(&query)?
+            .into_iter()
+            .map(|key| {
+                dictionary.read_record_text(key.record_start, key.record_end, !cli.no_follow)
+            })
+            .collect::<Result<String>>()?;
+        print!("{text}");
     } else if let Some(prefix) = cli.prefix {
         let dictionary = Mdict::open(&cli.file)?;
         for key in dictionary.prefix(&prefix)? {

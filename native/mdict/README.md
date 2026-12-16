@@ -132,11 +132,15 @@ mdict -k, --key <key> file.mdx    查询首个 key 的逻辑位置
 mdict -K, --all-key <key> file.mdx 查询全部精确匹配 key 的逻辑位置
 mdict -l, --lookup <key> file.mdx 输出首条完成 LINK/StyleSheet 处理的 UTF-8 文本
 mdict -L, --lookup-all <key> file.mdx 输出全部精确匹配的处理后文本
+mdict --no-follow -l <key> file.mdx 保留首条记录的 @@@LINK= 指令
+mdict --no-follow -L <key> file.mdx 按文件顺序输出全部匹配记录，保留 @@@LINK= 指令
 mdict -p <prefix> file.mdx    前缀查询
 mdict --prefix <prefix> file.mdx
 mdict -x, --extract <key> file.mdd 将二进制资源原样写入 stdout
 mdict --help                  显示帮助
 ```
+
+`--no-follow` 仅适用于 `-l` 和 `-L`，仍会按词典编码解码文本并展开 StyleSheet。
 
 构建、测试和生成 API 文档：
 
