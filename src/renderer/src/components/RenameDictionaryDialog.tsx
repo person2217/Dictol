@@ -22,11 +22,16 @@ export function RenameDictionaryDialog({
 }: RenameDictionaryDialogProps): React.JSX.Element {
   const { mutate, isPending, isError, error } = useUpdateDictionaryName()
   const [value, setValue] = useState(dictionary.name)
+  const trimmedValue = value.trim()
+  const isSubmitDisabled = !trimmedValue || trimmedValue === dictionary.name || isPending
 
   const handleSubmit = (event: React.FormEvent): void => {
     event.preventDefault()
-    if (!value.trim() || isPending) return
-    mutate({ dictionaryId: dictionary.id, name: value }, { onSuccess: () => onOpenChange(false) })
+    if (isSubmitDisabled) return
+    mutate(
+      { dictionaryId: dictionary.id, name: trimmedValue },
+      { onSuccess: () => onOpenChange(false) }
+    )
   }
 
   return (
@@ -63,7 +68,7 @@ export function RenameDictionaryDialog({
             >
               取消
             </Button>
-            <Button disabled={!value.trim() || isPending} type="submit">
+            <Button disabled={isSubmitDisabled} type="submit">
               {isPending ? '正在保存…' : '保存名称'}
             </Button>
           </DialogFooter>

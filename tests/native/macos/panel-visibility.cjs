@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
 // Run in a graphical macOS session with node_modules/.bin/electron tests/native/macos/panel-visibility.cjs
 const assert = require('node:assert/strict')
 const { app, BrowserWindow } = require('electron')

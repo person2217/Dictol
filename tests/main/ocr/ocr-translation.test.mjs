@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { screenshotTranslationText } from '../../../src/main/ocr/ocr-translation.ts'
 
-// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 function line(text, x, top, width = 0.4, height = 0.08) {
   return { text, x, y: 1 - top - height, width, height }
 }

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/explicit-function-return-type */
 ;(() => {
   const MESSAGE_SOURCE = 'dictol-web-entry'
 

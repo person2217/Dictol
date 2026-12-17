@@ -1,34 +1,30 @@
-# 修复划词窗口测试和全仓 ESLint 错误
+# 修复全仓 ESLint 错误并清理文件级 eslint-disable
 
 - 状态：completed
 - 创建日期：2026-12-14
 
 ## 目标与范围
 
-- 需求：定位并修复主进程的 15 项失败和全仓 ESLint 的 97 个错误。
-- 涉及范围：划词翻译窗口、固定窗口生命周期、ESLint 配置与报错的源文件。
-- 验收标准：保留定位与固定行为覆盖，主进程测试全部通过，全仓 ESLint 零错误，Node 与 Web 类型检查通过。复核 Hunspell 分支与修复组合后的结果。
+- 需求：修复全仓 ESLint 错误，消除纯 JS/测试文件中泛滥的文件级 `eslint-disable` 注释，并重构词典重命名弹窗状态管理。
+- 涉及范围：ESLint 配置、非业务 JS/MJS/CJS 文件的冗余禁用注释、报错的源文件与词典重命名弹窗。
+- 验收标准：全仓 ESLint 零错误且无多余的 `eslint-disable` 警告，Node 与 Web 类型检查通过，主进程与构建相关单元测试无回归。
 
 ## 步骤与进度
 
-- [x] 在主线复现问题，核对实现、测试和变更历史。
-- [x] 修复划词用例并验证各平台窗口行为。
-- [x] 按文件类型和规则处理 ESLint 错误，验证重命名交互。
-- [x] 运行全量检查并记录结果。
+- [x] 在主线复现 ESLint 报错并定位 `@electron-toolkit/eslint-config-ts` 的 Flat Config glob 根因。
+- [x] 补全 `eslint.config.mjs` 对纯 JS/ESM/CommonJS 的规则配置，清理相应的冗余文件头 `eslint-disable`。
+- [x] 修复 `browse-words.ts`、`wordbook-tag-repository.ts` 及 `RenameDictionaryDialog.tsx` 的 ESLint 错误并完善重命名表单校验。
+- [x] 变基到最新 `origin/main`（`af9a442`），运行全量 lint、typecheck 与单元测试验证。
 
 ## 关键决策
 
-- 从主线 f74ec6f 建立独立工作树，按主线的实际行为检查共性问题。
-- 定位测试缺少目标语言服务。置顶用例直接调用控制器，绕过了取消置顶时恢复监听状态和过滤被动模式选区的逻辑。让事件经过实际服务，保留原断言。
-- 重命名框在词典对象变化时重置名称，浏览器中重现了同一词典重新传入时丢失草稿。按词典 ID 挂载表单，关闭后释放输入和请求状态。
-- 93 个错误来自对 CommonJS 强制使用 ES 模块导入和 TypeScript 返回类型。统一按文件类型配置，移除对应的重复禁用注释。其余 4 项修改变量声明、标签查询返回类型和表单状态。
+- `@electron-toolkit/eslint-config-ts` 将关闭 `@typescript-eslint/explicit-function-return-type` 的 `files` 写为 `['*.js', '*.mjs']`，在 ESLint v9 Flat Config 下仅匹配根目录而不匹配子目录。改为对 `**/*.{js,mjs,cjs}` 统一关闭该规则，对 `**/*.cjs` 与 `native/**/*.js` 启用 CommonJS 并关闭 `@typescript-eslint/no-require-imports`，移除对应的文件头 `eslint-disable`（4 个测试文件原有的 `no-empty-function` 禁用保持不变）。
+- `DictionariesPage.tsx` 改为按词典 ID（`key={renameTarget.id}`）条件挂载 `RenameDictionaryDialog.tsx`，移除 `useEffect` 中的同步 `setState` 与手动 `reset()`；同时在提交与按钮禁用条件中统一使用 `value.trim()` 并在名称未变更时禁用提交。
+- 原 PR 中针对 `selection-toolbar-lifecycle.test.cjs`、`translation-position.test.cjs` 和 `html-rewritter.ts` 的修复已在主线后续提交（`1f08d50`、`543fd28`、`af9a442`）合入，变基后自动收窄为仅保留本次 ESLint 与弹窗改造增量。
 
 ## 验证
 
-- 定位、划词工具栏、运行时监听三组专项测试通过 35/35，覆盖被动模式快捷键和恢复实时划词。
-- 主线基线：`node --test tests/main/*.test.cjs` 通过 158/173，定位 13 项、置顶 2 项失败。`eslint .` 有 97 个错误、101 个警告。`npm run typecheck` 通过。
-- 修复后运行 `node --test tests/main/*.test.cjs`，主线 173/173 通过。将同一补丁应用到 c9a5d08 的临时副本，197/197 通过。两份代码都通过 `npm run typecheck`。
-- 主线 `npm run lint` 和无缓存 `eslint .` 均为 0 错误，443 个受检文件中剩余 100 个已有警告。组合验证为 0 错误、105 个警告，其中 8 个来自该分支新增文件中已多余的禁用注释。
-- 使用 `node tests/native/didx-query-benchmark/build.mjs --online` 构建独立基准模块，再用 `node --test` 运行 tests 下全部 42 个 .test.cjs 和 .test.mjs 文件。287 项通过，0 失败，11 项因平台或屏幕捕获集成条件跳过。
-- 通过隔离的 Chromium 测试检查词典页，模拟词典 IPC，覆盖初始值、空白输入、保留草稿、切换词典、保存出错、重新打开、保存期间防关闭及成功回显。`git diff --check` 通过。
-- 选区测试在原生监听与窗口边界使用替身，未在 macOS 和 Windows 外部应用中手动划词。
+- `./node_modules/.bin/eslint .`：0 错误、101 个已有格式/兼容警告，0 条 `Unused eslint-disable` 警告。
+- `npm run typecheck`：`typecheck:node` 与 `typecheck:web` 均通过。
+- `node --test tests/main/*.test.cjs tests/ocr-no-word.test.cjs tests/main/*.test.mjs tests/main/ocr/*.test.mjs tests/build/build-pipeline.test.mjs`：除 `origin/main`（`af9a442`）既有失败用例 `tests/main/entry-audio-url-rewrite.test.cjs`（`createConcatenatedEntryDocument normalizes sound links for both targets`）外其余全部通过。
+- `git diff --check` 通过。
