@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/explicit-function-return-type */
-
 import { join } from 'node:path'
 import { getBuildTarget, parseBuildOptions } from './build-target.mjs'
 import { runNpm } from './run-npm.mjs'

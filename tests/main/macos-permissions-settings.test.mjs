@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/explicit-function-return-type */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'

@@ -20,11 +20,16 @@ export default defineConfig(
   },
   tseslint.configs.recommended,
   {
-    files: ['**/*.cjs', 'native/*/*.js'],
+    files: ['**/*.{js,mjs,cjs}'],
+    rules: {
+      '@typescript-eslint/explicit-function-return-type': 'off'
+    }
+  },
+  {
+    files: ['**/*.cjs', 'native/**/*.js'],
     languageOptions: { sourceType: 'commonjs' },
     rules: {
-      '@typescript-eslint/no-require-imports': 'off',
-      '@typescript-eslint/explicit-function-return-type': 'off'
+      '@typescript-eslint/no-require-imports': 'off'
     }
   },
   eslintPluginReact.configs.flat.recommended,

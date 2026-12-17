@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/explicit-function-return-type */
-
 import { parseArgs } from 'node:util'
 
 const targets = {

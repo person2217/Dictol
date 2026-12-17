@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/explicit-function-return-type */
 ;(() => {
   const initialize = () => {
     const maxAiExplanationTextLength = 10_000

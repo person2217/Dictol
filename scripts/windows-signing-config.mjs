@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/explicit-function-return-type */
-
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
