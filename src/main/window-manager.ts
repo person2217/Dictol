@@ -412,7 +412,9 @@ export class WindowManager {
     if (this.selectionLiquidGlassEnabled) {
       attachLiquidGlass(window.getNativeWindowHandle(), getSelectionPopupGlassOptions(true))
     }
-    applySelectionWindowBehavior(window)
+    if (process.platform !== 'darwin') {
+      applySelectionWindowBehavior(window)
+    }
     this.ensureNativeAppearanceObserver()
     const updateViewBounds = (): void => {
       const [width, height] = window.getContentSize()
@@ -674,8 +676,9 @@ export class WindowManager {
       if (this.selectionLiquidGlassEnabled) {
         attachLiquidGlass(window.getNativeWindowHandle(), getSelectionPopupGlassOptions(false))
       }
+    } else {
+      applySelectionWindowBehavior(window)
     }
-    applySelectionWindowBehavior(window)
     this.ensureNativeAppearanceObserver()
     window.on('closed', () => {
       if (this.selectionTranslationWindow === window) this.selectionTranslationWindow = undefined

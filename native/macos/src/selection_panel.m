@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <objc/message.h>
 #import <objc/runtime.h>
 #import <pthread.h>
 #include "selection_panel.h"
@@ -47,39 +48,65 @@ static const NSWindowCollectionBehavior kSelectionPanelCollectionBehavior =
 static char kDictolConfiguredElectronPanelKey;
 static char kDictolLiquidGlassViewKey;
 typedef void (*CollectionBehaviorSetter)(id, SEL, NSWindowCollectionBehavior);
+typedef BOOL (*CanBecomeMainWindowGetter)(id, SEL);
 static CollectionBehaviorSetter electronPanelCollectionBehaviorSetter;
 static CollectionBehaviorSetter windowCollectionBehaviorSetter;
+static CanBecomeMainWindowGetter electronPanelCanBecomeMainWindowGetter;
 static pthread_once_t electronPanelSwizzleOnce = PTHREAD_ONCE_INIT;
 
 static void dictol_electron_panel_set_collection_behavior(
     id self, SEL selector, NSWindowCollectionBehavior behavior) {
-  // Both setters are available before installing the override.
+  // Keep configured selection panels on their transient fullscreen-auxiliary
+  // policy even when Electron later updates window level or always-on-top.
   if (objc_getAssociatedObject(self, &kDictolConfiguredElectronPanelKey)) {
-    windowCollectionBehaviorSetter(self, selector, behavior);
+    windowCollectionBehaviorSetter(self, selector, kSelectionPanelCollectionBehavior);
     return;
   }
   electronPanelCollectionBehaviorSetter(self, selector, behavior);
 }
 
-static void install_electron_panel_collection_behavior_override(void) {
+static BOOL dictol_electron_panel_can_become_main_window(id self, SEL selector) {
+  if (objc_getAssociatedObject(self, &kDictolConfiguredElectronPanelKey)) {
+    return NO;
+  }
+  return electronPanelCanBecomeMainWindowGetter(self, selector);
+}
+
+static void install_electron_panel_overrides(void) {
   Class electronPanelClass = NSClassFromString(@"ElectronNSPanel");
   SEL selector = @selector(setCollectionBehavior:);
   Method method = class_getInstanceMethod(electronPanelClass, selector);
   Method windowMethod = class_getInstanceMethod(NSWindow.class, selector);
-  if (!method || !windowMethod) return;
+  SEL canBecomeMainSelector = @selector(canBecomeMainWindow);
+  Method canBecomeMainMethod = class_getInstanceMethod(electronPanelClass, canBecomeMainSelector);
+  if (!method || !windowMethod || !canBecomeMainMethod) return;
 
   electronPanelCollectionBehaviorSetter = (CollectionBehaviorSetter)method_getImplementation(method);
   windowCollectionBehaviorSetter = (CollectionBehaviorSetter)method_getImplementation(windowMethod);
+  electronPanelCanBecomeMainWindowGetter =
+      (CanBecomeMainWindowGetter)method_getImplementation(canBecomeMainMethod);
   // Install on ElectronNSPanel even when the lookup returned a superclass method.
   class_replaceMethod(electronPanelClass, selector,
                       (IMP)dictol_electron_panel_set_collection_behavior,
                       method_getTypeEncoding(method));
+  class_replaceMethod(electronPanelClass, canBecomeMainSelector,
+                      (IMP)dictol_electron_panel_can_become_main_window,
+                      method_getTypeEncoding(canBecomeMainMethod));
 }
 
 static NSView *content_view_from_handle(void *viewPointer) {
   // Electron passes a live NSView*. Check its class before reading .window.
   id object = (__bridge id)viewPointer;
   return [object isKindOfClass:NSView.class] ? object : nil;
+}
+
+static BOOL supports_window_prevents_activation(NSWindow *window, SEL *getterOut, SEL *setterOut) {
+  SEL getter = NSSelectorFromString(@"_preventsActivation");
+  SEL setter = NSSelectorFromString(@"_setPreventsActivation:");
+  if (![window respondsToSelector:getter] || ![window respondsToSelector:setter]) return NO;
+  if (getterOut) *getterOut = getter;
+  if (setterOut) *setterOut = setter;
+  return YES;
 }
 
 bool dictol_is_liquid_glass_supported(void) {
@@ -196,10 +223,18 @@ DictolPanelStatus dictol_configure_electron_panel(void *viewPointer) {
     if (![window isKindOfClass:electronPanelClass]) return kPanelInvalidTarget;
 
     // After successful configuration the window keeps the marker for its
-    // lifetime so Electron's later updates also use the AppKit setter.
-    if (pthread_once(&electronPanelSwizzleOnce, install_electron_panel_collection_behavior_override) != 0 ||
-        !windowCollectionBehaviorSetter) return kPanelOverrideUnavailable;
+    // lifetime so Electron's later updates preserve its panel policy.
+    if (pthread_once(&electronPanelSwizzleOnce, install_electron_panel_overrides) != 0 ||
+        !windowCollectionBehaviorSetter || !electronPanelCanBecomeMainWindowGetter) {
+      return kPanelOverrideUnavailable;
+    }
 
+    SEL preventsGetter = NULL;
+    SEL preventsSetter = NULL;
+    BOOL hasPreventsActivationHook =
+        supports_window_prevents_activation(window, &preventsGetter, &preventsSetter);
+    BOOL originalPreventsActivation =
+        hasPreventsActivationHook ? ((BOOL (*)(id, SEL))objc_msgSend)(window, preventsGetter) : NO;
     NSWindowCollectionBehavior originalBehavior = window.collectionBehavior;
     NSWindowLevel originalLevel = window.level;
     id originalMarker = objc_getAssociatedObject(window, &kDictolConfiguredElectronPanelKey);
@@ -207,15 +242,29 @@ DictolPanelStatus dictol_configure_electron_panel(void *viewPointer) {
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     window.collectionBehavior = kSelectionPanelCollectionBehavior;
     window.level = NSScreenSaverWindowLevel;
+    // ElectronNSPanel inherits from NSWindow rather than NSPanel, so AppKit
+    // leaves its WindowServer prevents-activation tag unset despite the
+    // non-activating style mask. Apply it explicitly when AppKit exposes it.
+    if (hasPreventsActivationHook) {
+      ((void (*)(id, SEL, BOOL))objc_msgSend)(window, preventsSetter, YES);
+    }
 
     // Fail immediately if the requested workspace/fullscreen policy did not
     // survive Electron's setter or AppKit's normalization.
     NSWindowCollectionBehavior behavior = window.collectionBehavior;
+    BOOL preventsActivation =
+        !hasPreventsActivationHook || ((BOOL (*)(id, SEL))objc_msgSend)(window, preventsGetter);
     BOOL hasRequiredPolicy =
         (behavior & NSWindowCollectionBehaviorCanJoinAllSpaces) == 0 &&
+        (behavior & NSWindowCollectionBehaviorManaged) == 0 &&
         (behavior & kSelectionPanelCollectionBehavior) == kSelectionPanelCollectionBehavior &&
-        window.level == NSScreenSaverWindowLevel;
+        window.level == NSScreenSaverWindowLevel &&
+        !window.canBecomeMainWindow &&
+        preventsActivation;
     if (!hasRequiredPolicy) {
+      if (hasPreventsActivationHook) {
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(window, preventsSetter, originalPreventsActivation);
+      }
       window.level = originalLevel;
       // Restore the value read from the window. Electron's setter can change it.
       windowCollectionBehaviorSetter(window, @selector(setCollectionBehavior:), originalBehavior);

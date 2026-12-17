@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import <objc/message.h>
 #import <objc/runtime.h>
 #include <assert.h>
 #include <string.h>
@@ -10,11 +11,14 @@
 //   -o /tmp/dictol-panel-collection-behavior
 // Run with `inherited` and `local` in separate processes because the production
 // bridge installs its override only once.
-@interface TestPanelParent : NSPanel
+@interface TestPanelParent : NSWindow
 @property(nonatomic, assign) BOOL rejectPanelLevel;
 @end
 
 @implementation TestPanelParent
+- (BOOL)canBecomeMainWindow {
+  return YES;
+}
 - (void)setCollectionBehavior:(NSWindowCollectionBehavior)behavior {
   [super setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces];
 }
@@ -31,11 +35,17 @@
 - (BOOL)isFlipped { return YES; }
 @end
 
-static NSPanel *make_panel(Class panelClass) {
+static NSWindow *make_panel(Class panelClass) {
   return [[panelClass alloc] initWithContentRect:NSMakeRect(0, 0, 100, 100)
-                                      styleMask:NSWindowStyleMaskNonactivatingPanel
+                                      styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskNonactivatingPanel
                                         backing:NSBackingStoreBuffered
                                           defer:NO];
+}
+
+static BOOL window_prevents_activation(NSWindow *window) {
+  SEL getter = NSSelectorFromString(@"_preventsActivation");
+  assert([window respondsToSelector:getter]);
+  return ((BOOL (*)(id, SEL))objc_msgSend)(window, getter);
 }
 
 static BOOL test_menu_selection;
@@ -67,7 +77,7 @@ int main(int argc, char **argv) {
     Method parentMethod = class_getInstanceMethod(parent, setter);
     IMP parentSetter = method_getImplementation(parentMethod);
     IMP windowSetter = class_getMethodImplementation(NSWindow.class, setter);
-    NSPanel *sibling = make_panel(parent);
+    NSWindow *sibling = make_panel(parent);
     assert(dictol_configure_electron_panel((__bridge void *)sibling.contentView) ==
            kPanelElectronClassMissing);
     Class electronPanel = objc_allocateClassPair(parent, "ElectronNSPanel", 0);
@@ -77,17 +87,34 @@ int main(int argc, char **argv) {
     }
     objc_registerClassPair(electronPanel);
 
-    NSPanel *configured = make_panel(electronPanel);
-    NSPanel *unconfigured = make_panel(electronPanel);
+    NSWindow *configured = make_panel(electronPanel);
+    NSWindow *unconfigured = make_panel(electronPanel);
+    assert(!window_prevents_activation(configured));
+    assert(!window_prevents_activation(unconfigured));
+    assert(!window_prevents_activation(sibling));
     assert(dictol_configure_electron_panel((__bridge void *)sibling.contentView) == kPanelInvalidTarget);
     assert(dictol_configure_electron_panel((__bridge void *)configured.contentView) == kPanelOK);
     assert(class_getMethodImplementation(parent, setter) == parentSetter);
     assert(class_getMethodImplementation(NSWindow.class, setter) == windowSetter);
 
-    configured.collectionBehavior = NSWindowCollectionBehaviorTransient;
+    const NSWindowCollectionBehavior expectedBehavior =
+        NSWindowCollectionBehaviorTransient | NSWindowCollectionBehaviorFullScreenAuxiliary |
+        NSWindowCollectionBehaviorIgnoresCycle;
+    assert(configured.collectionBehavior == expectedBehavior);
+    assert(!configured.canBecomeMainWindow);
+    assert(unconfigured.canBecomeMainWindow);
+    assert(sibling.canBecomeMainWindow);
+    assert(window_prevents_activation(configured));
+    assert(!window_prevents_activation(unconfigured));
+    assert(!window_prevents_activation(sibling));
+
+    configured.collectionBehavior =
+        NSWindowCollectionBehaviorManaged | NSWindowCollectionBehaviorTransient;
     unconfigured.collectionBehavior = NSWindowCollectionBehaviorTransient;
     sibling.collectionBehavior = NSWindowCollectionBehaviorTransient;
-    assert(configured.collectionBehavior == NSWindowCollectionBehaviorTransient);
+    assert(configured.collectionBehavior == expectedBehavior);
+    assert((configured.collectionBehavior & NSWindowCollectionBehaviorManaged) == 0);
+    assert((configured.collectionBehavior & NSWindowCollectionBehaviorCanJoinAllSpaces) == 0);
     assert(unconfigured.collectionBehavior == NSWindowCollectionBehaviorCanJoinAllSpaces);
     assert(sibling.collectionBehavior == NSWindowCollectionBehaviorCanJoinAllSpaces);
 
@@ -95,10 +122,10 @@ int main(int argc, char **argv) {
     Method baseMethod = class_getInstanceMethod(NSWindow.class, setter);
     IMP replacement = imp_implementationWithBlock(^(NSWindow *window, NSWindowCollectionBehavior behavior) {});
     method_setImplementation(baseMethod, replacement);
-    configured.collectionBehavior = NSWindowCollectionBehaviorIgnoresCycle;
+    configured.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces;
     method_setImplementation(baseMethod, windowSetter);
     imp_removeBlock(replacement);
-    assert(configured.collectionBehavior == NSWindowCollectionBehaviorIgnoresCycle);
+    assert(configured.collectionBehavior == expectedBehavior);
 
     // Force readback failure after both policy fields have been written. Test
     // rollback with and without a previous configuration marker.
@@ -111,9 +138,11 @@ int main(int argc, char **argv) {
       assert(dictol_configure_electron_panel((__bridge void *)panel.contentView) == kPanelPolicyRejected);
       assert(panel.level == NSNormalWindowLevel);
       assert(panel.collectionBehavior == originalBehavior);
+      assert(panel.canBecomeMainWindow == (panel != configured));
+      assert(window_prevents_activation(panel) == (panel == configured));
       panel.collectionBehavior = NSWindowCollectionBehaviorIgnoresCycle;
       assert(panel.collectionBehavior == (panel == configured
-          ? NSWindowCollectionBehaviorIgnoresCycle : NSWindowCollectionBehaviorCanJoinAllSpaces));
+          ? expectedBehavior : NSWindowCollectionBehaviorCanJoinAllSpaces));
     }
 
     // The bridge accepts an NSView handle. A different live Objective-C object
@@ -139,7 +168,7 @@ int main(int argc, char **argv) {
     assert(dictol_panel_show(toolbarId) == kPanelOK);
     assert(!content.window.canBecomeKeyWindow && !content.window.isKeyWindow);
     assert(content.window.level == NSScreenSaverWindowLevel && !content.window.ignoresMouseEvents);
-    NSPanel *host = make_panel(parent);
+    NSWindow *host = make_panel(parent);
     NSView *highlight = host.contentView;
     assert(dictol_panel_create((__bridge void *)highlight, highlightOptions, NULL, &highlightId) == kPanelOK);
     assert(highlightId != toolbarId);
