@@ -22,7 +22,7 @@ body,
 
 .selection-explanation-word-input:focus {
   width: 120px;
-  min-width: 0;
+  min-width: min-content;
 }
 
 .selection-explanation-window {
