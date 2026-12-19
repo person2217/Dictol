@@ -176,3 +176,36 @@ test('submitting a typed query prefers a related headword in the selected scope'
   window.dictol.entries.search = async () => []
   assert.equal(await resolveSubmission('unknown', '2'), 'unknown')
 })
+
+test('search retains pending candidates only for nonempty prefixes in the same group', async (t) => {
+  const { QueryObserver } = require('@tanstack/react-query')
+  const { useDictionarySearch } = await loadRendererModule('hooks/use-dictionary-entries.ts')
+  const client = new QueryClient()
+  t.after(() => client.clear())
+
+  function options(prefix, groupId) {
+    function Search() {
+      useDictionarySearch(prefix, 50, groupId)
+      return null
+    }
+    renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(Search)))
+    return client.getQueryCache().find({
+      queryKey: ['dictionary-entries', 'prefix', prefix, 50, groupId]
+    }).options
+  }
+
+  const initial = options('be', '1')
+  const words = [{ word: 'belong' }]
+  client.setQueryData(initial.queryKey, words)
+  const observer = new QueryObserver(client, initial)
+  t.after(() => observer.destroy())
+  for (const prefix of ['bel', 'belo']) {
+    observer.setOptions(options(prefix, '1'))
+    assert.equal(observer.getCurrentResult().isPlaceholderData, true)
+    assert.deepEqual(observer.getCurrentResult().data, words)
+  }
+  observer.setOptions(options('belo', '2'))
+  assert.equal(observer.getCurrentResult().data, undefined)
+  observer.setOptions(options('', '1'))
+  assert.equal(observer.getCurrentResult().data, undefined)
+})

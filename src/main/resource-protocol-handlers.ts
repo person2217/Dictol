@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { getAppRunTime, type AppRuntime } from './app-runtime'
 import { DictionaryIndexInitializationError } from './dictionary-index-manager'
 import { exactMatchOrdinal } from './didx-query-service'
-import { MdictResourceError } from './mdict-resource-manager'
+import { ENTRY_SEPARATOR, MdictResourceError } from './mdict-resource-manager'
 import { readDictionaryNoteImage } from './service/dictionary-note-image'
 import type { DBService } from './db-service'
 import {
@@ -606,9 +606,9 @@ function renderHeadwordEntries(
   return entries
     .map(({ word, html }) => {
       const sourceWord = escapeHtml(word)
-      return `<section class="dictol-headword" ${DICTIONARY_HEADWORD_ATTRIBUTE}="${sourceWord}"><h2>${sourceWord}</h2>${html}</section>`
+      return `<section class="dictol-headword" ${DICTIONARY_HEADWORD_ATTRIBUTE}="${sourceWord}">${html}</section>`
     })
-    .join('')
+    .join(ENTRY_SEPARATOR)
 }
 
 function escapeHtml(value: string): string {

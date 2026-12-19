@@ -1,3 +1,4 @@
+import type { SearchPopoverItem } from '../shared/search-popover'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { AppMenuAction } from '../shared/app-menu'
 import type { OcrConfig } from '../shared/ocr-settings'
@@ -223,12 +224,6 @@ type WordCaptureShortcutResult = {
 type OpenInputMonitoringSettingsResult = {
   ok: boolean
   error?: string
-}
-
-type SearchPopoverItem = {
-  word: string
-  description: string
-  recent: boolean
 }
 
 type AiStreamEventPayload = AiStreamEvent & { requestId: string }
@@ -656,6 +651,7 @@ const api = Object.freeze({
       query: string,
       items: SearchPopoverItem[],
       selectedIndex: number,
+      searchPending: boolean,
       status?: 'loading' | 'empty' | 'error',
       error?: string,
       scopes?: Array<{ id: string | null; name: string; dictionaryCount: number | null }>,
@@ -665,6 +661,7 @@ const api = Object.freeze({
         query,
         items,
         selectedIndex,
+        searchPending,
         status,
         error,
         scopes: scopes ?? [{ id: null, name: '全部', dictionaryCount: null }],

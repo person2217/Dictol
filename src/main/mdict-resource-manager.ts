@@ -13,7 +13,7 @@ import { MdictResourceFiles } from './mdict-resource-files'
 const CLOSE_RETRY_DELAY_MS = 20
 const CLOSE_RETRY_LIMIT = 100
 const MAX_SENSES_PER_WORD = 10 // 单词允许的最大词条数量，避免加载巨量记录导致应用卡死
-const ENTRY_SEPARATOR = '<hr class="dictol-entry-separator" />'
+export const ENTRY_SEPARATOR = '<hr class="dictol-entry-separator" />'
 
 export type DictionaryResourceFileRecord = MdictFileDescriptor & {
   fileName: string

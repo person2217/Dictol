@@ -43,6 +43,7 @@ const initialPayload: SearchPopoverPayload = {
   query: '',
   items: [],
   selectedIndex: -1,
+  searchPending: false,
   scopes: [{ id: null, name: '全部', dictionaryCount: null }],
   scopeId: null
 }
@@ -54,16 +55,20 @@ export function SearchPopoverApp(): React.JSX.Element {
   const latestPayloadRef = useRef<SearchPopoverPayload>(initialPayload)
   const [payload, setPayload] = useState<SearchPopoverPayload>(initialPayload)
   const [query, setQuery] = useState('')
-  const [selectedWord, setSelectedWord] = useState<string | null>(null)
+  const [explicitIndex, setExplicitIndex] = useState(-1)
   const [scopeId, setScopeId] = useState<string | null>(null)
   const scopeVersion = useRef(0)
   const [scopeMenuOpen, setScopeMenuOpen] = useState(false)
   const [focusRequest, setFocusRequest] = useState(0)
   const optionRefs = useRef(new Map<number, HTMLButtonElement>())
-  const matchesCurrentQuery = payload.query.trim() === query.trim() && payload.scopeId === scopeId
-  const explicitIndex = matchesCurrentQuery
-    ? payload.items.findIndex((item) => item.word === selectedWord)
-    : -1
+  const sameScope = payload.scopeId === scopeId
+  const sameQuery = payload.query.trim() === query.trim()
+  const hasSuggestions =
+    sameScope &&
+    (sameQuery
+      ? payload.items.length > 0 || payload.status !== undefined
+      : Boolean(query.trim() && payload.query.trim() && payload.items.length))
+  const canSelect = hasSuggestions && payload.items.length > 0
   const selectedIndex = explicitIndex >= 0 ? explicitIndex : payload.selectedIndex
 
   useEffect(
@@ -73,10 +78,11 @@ export function SearchPopoverApp(): React.JSX.Element {
         latestPayloadRef.current = nextPayload
         setPayload(nextPayload)
         if (
-          previousPayload.query !== nextPayload.query ||
-          previousPayload.scopeId !== nextPayload.scopeId
+          previousPayload.scopeId !== nextPayload.scopeId ||
+          previousPayload.items.length !== nextPayload.items.length ||
+          previousPayload.searchPending !== nextPayload.searchPending
         ) {
-          setSelectedWord(null)
+          setExplicitIndex(-1)
         }
       }),
     []
@@ -100,7 +106,7 @@ export function SearchPopoverApp(): React.JSX.Element {
       window.dictolSearchPopover.onFocus(() => {
         const nextPayload = latestPayloadRef.current
         setQuery(nextPayload.query)
-        setSelectedWord(null)
+        setExplicitIndex(-1)
         setScopeMenuOpen(false)
         setFocusRequest((request) => request + 1)
       }),
@@ -116,27 +122,25 @@ export function SearchPopoverApp(): React.JSX.Element {
   useEffect(() => window.dictolSearchPopover.setScopeMenuOpen(scopeMenuOpen), [scopeMenuOpen])
 
   useEffect(() => {
-    if (selectedIndex < 0) return
+    if (!canSelect || selectedIndex < 0) return
     optionRefs.current.get(selectedIndex)?.scrollIntoView({ block: 'nearest' })
-  }, [payload.items, payload.query, selectedIndex])
+  }, [canSelect, payload.items, payload.query, selectedIndex])
 
   const updateQuery = (nextQuery: string): void => {
     setQuery(nextQuery)
-    setSelectedWord(null)
+    setExplicitIndex(-1)
     window.dictolSearchPopover.changeQuery(nextQuery)
   }
 
   const openSelectedItem = (): void => {
     const item = payload.items[selectedIndex]
-    if (matchesCurrentQuery && item && (explicitIndex >= 0 || (!query.trim() && item.recent))) {
+    if (canSelect && item && (explicitIndex >= 0 || (!query.trim() && item.recent))) {
       window.dictolSearchPopover.select(item.word)
       return
     }
     window.dictolSearchPopover.submit(query)
   }
 
-  const hasSuggestions =
-    matchesCurrentQuery && (payload.items.length > 0 || payload.status !== undefined)
   const selectedScope = payload.scopes.find((scope) => scope.id === scopeId) ?? payload.scopes[0]!
 
   return (
@@ -168,13 +172,13 @@ export function SearchPopoverApp(): React.JSX.Element {
               return
             }
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-              if (!matchesCurrentQuery || payload.items.length === 0) return
+              if (!canSelect) return
               event.preventDefault()
               const direction = event.key === 'ArrowDown' ? 1 : -1
               const nextIndex =
                 (Math.max(0, selectedIndex) + direction + payload.items.length) %
                 payload.items.length
-              setSelectedWord(payload.items[nextIndex]!.word)
+              setExplicitIndex(nextIndex)
               return
             }
             if (event.key === 'Enter') {
@@ -308,13 +312,16 @@ export function SearchPopoverApp(): React.JSX.Element {
                       )}
                       key={`${item.word}:${index}`}
                       onClick={() => window.dictolSearchPopover.select(item.word)}
-                      onPointerMove={() => {
-                        if (matchesCurrentQuery) setSelectedWord(item.word)
-                      }}
+                      onPointerMove={() => setExplicitIndex(index)}
                       role="option"
                       type="button"
                     >
-                      <span className="truncate font-medium">{item.word}</span>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="truncate font-medium">{item.word}</span>
+                        {item.isBaseForm && (
+                          <span className="shrink-0 text-xs text-primary">原形</span>
+                        )}
+                      </span>
                       <span
                         className={cn(
                           'text-xs whitespace-nowrap text-muted-foreground',

@@ -43,7 +43,6 @@ test('entry documents expose escaped source headwords only when showing distinct
     electron: { session: { defaultSession: { protocol: { handle() {} } } } },
     './app-runtime': {},
     './dictionary-index-manager': {},
-    './mdict-resource-manager': {},
     './service/dictionary-note-image': {},
     './resource-protocol': {}
   })
@@ -86,7 +85,12 @@ test('entry documents expose escaped source headwords only when showing distinct
   const sections = await readEntry(
     createDictionaryEntryUrl(8, 'стали', { headwords: ['сталь', second] })
   )
-  assert.deepEqual(sections[1].attrs, [
+  assert.deepEqual(
+    sections.map(({ nodeName }) => nodeName),
+    ['section', 'hr', 'section']
+  )
+  assert.deepEqual(sections[1].attrs, [{ name: 'class', value: 'dictol-entry-separator' }])
+  assert.deepEqual(sections[2].attrs, [
     { name: 'class', value: 'dictol-headword' },
     { name: 'data-dictol-headword', value: second }
   ])

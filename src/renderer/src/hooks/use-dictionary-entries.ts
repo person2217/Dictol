@@ -50,7 +50,8 @@ export function useDictionarySearch(
         })
     },
     enabled: normalizedPrefix.length > 0,
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, previousQuery) =>
+      normalizedPrefix && previousQuery?.queryKey[4] === groupId ? previous : undefined,
     staleTime: 0,
     gcTime: 0
   })

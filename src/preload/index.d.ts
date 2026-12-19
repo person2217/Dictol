@@ -1,3 +1,4 @@
+import type { SearchPopoverItem } from '../shared/search-popover'
 import type {
   AiListModelsRequest,
   AiLookupPublicConfig,
@@ -553,8 +554,9 @@ declare global {
         setBounds: (bounds: { x: number; y: number; width: number; height: number }) => void
         update: (
           query: string,
-          items: { word: string; description: string; recent: boolean }[],
+          items: SearchPopoverItem[],
           selectedIndex: number,
+          searchPending: boolean,
           status?: 'loading' | 'empty' | 'error',
           error?: string,
           scopes?: Array<{ id: string | null; name: string; dictionaryCount: number | null }>,
