@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
 const { readFileSync } = require('node:fs')
 const path = require('node:path')
 const Module = require('node:module')

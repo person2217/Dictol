@@ -9,6 +9,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#import "ax_text_marker.h"
+
 // 判断屏幕坐标是否位于当前进程的任一窗口内。
 // An AX hit test against our own window calls Electron's accessibilityHitTest
 // in this process. That callback must run on the AppKit main thread.

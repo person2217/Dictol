@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
 const { isDeepStrictEqual } = require('node:util')
 const { addon, DidxQueryService, boundedLimit } = require('./harness.cjs')
 

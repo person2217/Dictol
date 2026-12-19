@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type, @typescript-eslint/no-empty-function */
+/* eslint-disable @typescript-eslint/no-empty-function */
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const Module = require('node:module')
@@ -7,10 +7,11 @@ const { EventEmitter } = require('node:events')
 const { test } = require('node:test')
 const esbuild = require('esbuild')
 
-async function load(file, mocks) {
+async function load(file, mocks, platform = process.platform) {
   const filename = path.resolve(__dirname, '../../src', file)
   const output = await esbuild.transform(fs.readFileSync(filename, 'utf8'), {
     loader: 'ts',
+    define: { 'process.platform': JSON.stringify(platform) },
     format: 'cjs',
     supported: { 'dynamic-import': false }
   })
@@ -36,24 +37,30 @@ const selection = {
 }
 const nextTurn = () => new Promise(setImmediate)
 
-async function setup() {
+async function setup(platform = process.platform) {
   const captureCalls = []
-  const { SelectionExplanationAction } = await load('main/action/selection-explanation.ts', {
-    '../../shared/selection-explanation': { SELECTION_EXPLANATION_MAX_WORD_LENGTH: 200 },
-    '../dictionary-entry-url': { createDictionaryEntryUrl: (id, word) => `${id}/${word}` },
-    '../selection-window-behavior': { hideSelectionWindow: () => {} },
-    '../lib/selection-position': {
-      createCursorAnchor: () => ({}),
-      createWordAnchor: (bounds) => bounds
-    },
-    '../ocr/ocr': {
-      captureTextUnderCursor: async (...args) => {
-        captureCalls.push(args)
-        args[1]?.()
-        return { selection, wordBounds: {} }
+  const { SelectionExplanationAction } = await load(
+    'main/action/selection-explanation.ts',
+    {
+      '../../shared/selection-explanation': { SELECTION_EXPLANATION_MAX_WORD_LENGTH: 200 },
+      '../dictionary-entry-url': { createDictionaryEntryUrl: (id, word) => `${id}/${word}` },
+      '@dictol/macos-native': { isNativeWindowVisible: (handle) => handle.visible },
+      '../output-path': { resolveRendererUrl: (path) => path },
+      '../selection-window-behavior': { hideSelectionWindow: () => {} },
+      '../lib/selection-position': {
+        createCursorAnchor: () => ({}),
+        createWordAnchor: (bounds) => bounds
+      },
+      '../ocr/ocr': {
+        captureTextUnderCursor: async (...args) => {
+          captureCalls.push(args)
+          args[1]?.()
+          return { selection, wordBounds: {} }
+        }
       }
-    }
-  })
+    },
+    platform
+  )
   const requests = [],
     streams = [],
     cancellations = [],
@@ -145,6 +152,54 @@ async function setup() {
     hookRefreshes,
     lookup
   }
+}
+
+for (const platform of ['darwin', 'win32']) {
+  test(`${platform}: only real hides reset explanation state and show refreshes subscriptions`, async () => {
+    const { action, runtime } = await setup(platform)
+    const manager = runtime.windowManager
+    const handle = { visible: true }
+    const events = []
+    const window = Object.assign(new EventEmitter(), manager.selectionExplanationWindow, {
+      loadURL: async () => {},
+      getNativeWindowHandle() {
+        assert.equal(platform, 'darwin')
+        return handle
+      },
+      webContents: Object.assign(new EventEmitter(), {
+        id: 1,
+        send(channel) {
+          events.push(channel)
+        },
+        setWindowOpenHandler() {}
+      })
+    })
+    manager.createSelectionExplanationWindow = () => window
+    manager.hideOcrHighlight = () => events.push('clear')
+    delete action.initializeExplanationWindow
+    action.configureExplanationView = () => {}
+    action.cancelExplanationMove = () => events.push('cancel')
+    action.setOnVisibilityChange(() => events.push('refresh'))
+    action.initializeExplanationWindow()
+    action.beginModalInteraction()
+    if (platform === 'darwin') {
+      window.emit('hide')
+      assert.deepEqual(events, [])
+      assert.equal(action.modalInteractions.count, 1)
+      window.emit('show')
+      assert.deepEqual(events, ['refresh'])
+      events.length = 0
+    }
+    handle.visible = false
+    window.emit('hide')
+    assert.equal(action.modalInteractions.count, 0)
+    assert.deepEqual(events, ['selection-explanation:hide', 'cancel', 'clear', 'refresh'])
+    events.length = 0
+    window.emit('show')
+    assert.deepEqual(events, ['refresh'])
+    action.hideExplanation()
+    assert.equal(events.filter((event) => event === 'clear').length, 1)
+  })
 }
 
 test('ordinary AI uses the same dictionary return while preserving the current context', async () => {

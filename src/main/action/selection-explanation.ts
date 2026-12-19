@@ -1,4 +1,5 @@
-import { BrowserWindow, clipboard, Menu, shell, type Point } from 'electron'
+import { clipboard, Menu, shell, type BrowserWindow, type Point } from 'electron'
+import { isNativeWindowVisible } from '@dictol/macos-native'
 import type { AppRuntime, OcrLookupMode } from '../app-runtime'
 import type { DBService, DictionaryEntryGroup, DictionaryMatch } from '../db-service'
 import { captureTextUnderCursor } from '../ocr/ocr'
@@ -32,7 +33,6 @@ import {
 import { resolveEntryLinkWithAnchor } from '../resolve-entry-link'
 import { resolveRendererUrl } from '../output-path'
 import { hideSelectionWindow, showSelectionWindowInactive } from '../selection-window-behavior'
-import type { SelectionSurfaceWindow } from '../window-manager'
 import type { OcrSelection } from '../ocr/ocr-text'
 import {
   containsPoint,
@@ -73,6 +73,7 @@ export class SelectionExplanationAction {
   private activeAiRequestId: string | undefined
   private onVisibilityChange: (() => void) | undefined
   private onCursorLookup: (() => void) | undefined
+  private modalInteractions = { count: 0 }
   private moveTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(private readonly runtime: AppRuntime) {}
@@ -268,6 +269,7 @@ export class SelectionExplanationAction {
   }
 
   hideIfOutside(point: Point): void {
+    if (this.modalInteractions.count > 0) return
     const window = this.currentWindow
     if (
       window?.isVisible() &&
@@ -582,9 +584,21 @@ export class SelectionExplanationAction {
       .catch((error: unknown) => console.error('Failed to show entry toast', error))
   }
 
+  private beginModalInteraction(): () => void {
+    // 菜单和保存对话框可能重叠。只扣减当前这次显示的计数，避免旧回调影响重开的窗口。
+    const interactions = this.modalInteractions
+    interactions.count += 1
+    return () => {
+      // 关闭菜单的那次 mouse-down 可能仍在等待主进程分发。
+      setImmediate(() => {
+        interactions.count -= 1
+      })
+    }
+  }
+
   private showContextMenu(view: WebContentsViewManager, params: Electron.ContextMenuParams): void {
     const window = this.currentWindow
-    if (!(window instanceof BrowserWindow)) return
+    if (!window) return
     let items: Electron.MenuItemConstructorOptions[]
     if (params.hasImageContents) {
       items = [
@@ -597,10 +611,16 @@ export class SelectionExplanationAction {
         },
         {
           label: '下载图片',
-          click: () =>
-            void downloadContextImage(window, view.webContents, params).catch((error: unknown) =>
+          click: async () => {
+            const finish = this.beginModalInteraction()
+            try {
+              await downloadContextImage(window, view.webContents, params)
+            } catch (error) {
               console.error('Failed to download explanation image', error)
-            )
+            } finally {
+              finish()
+            }
+          }
         },
         {
           label: '摘抄',
@@ -632,14 +652,21 @@ export class SelectionExplanationAction {
       ]
     }
     const bounds = view.getBounds()
-    Menu.buildFromTemplate(items).popup({
-      window,
-      x: Math.round(bounds.x + params.x),
-      y: Math.round(bounds.y + params.y)
-    })
+    const finish = this.beginModalInteraction()
+    try {
+      Menu.buildFromTemplate(items).popup({
+        window,
+        x: Math.round(bounds.x + params.x),
+        y: Math.round(bounds.y + params.y),
+        callback: finish
+      })
+    } catch (error) {
+      finish()
+      console.error('Failed to show explanation context menu', error)
+    }
   }
 
-  private initializeExplanationWindow(): SelectionSurfaceWindow {
+  private initializeExplanationWindow(): BrowserWindow {
     const window = this.runtime.windowManager.createSelectionExplanationWindow()
     if (this.explanationWebContentsId === window.webContents.id) return window
     this.explanationWebContentsId = window.webContents.id
@@ -652,7 +679,12 @@ export class SelectionExplanationAction {
     })
     window.on('resize', () => this.rememberExplanationSize(window))
     window.on('will-move', () => this.cancelExplanationMove())
+    window.on('show', () => this.onVisibilityChange?.())
     window.on('hide', () => {
+      // Electron also emits hide when a macOS window is occluded or on another Space.
+      if (process.platform === 'darwin' && isNativeWindowVisible(window.getNativeWindowHandle()))
+        return
+      this.modalInteractions = { count: 0 }
       window.webContents.send('selection-explanation:hide')
       this.cancelExplanationMove()
       this.runtime.windowManager.hideOcrHighlight()
@@ -697,7 +729,7 @@ export class SelectionExplanationAction {
     })
   }
 
-  private showExplanationWindow(window: SelectionSurfaceWindow): void {
+  private showExplanationWindow(window: BrowserWindow): void {
     showSelectionWindowInactive(window, { mainWindowToKeepHidden: this.runtime.mainWindow })
     this.onVisibilityChange?.()
   }
@@ -1232,7 +1264,7 @@ export class SelectionExplanationAction {
     window.webContents.send('selection-explanation:update', this.explanationPayload)
   }
 
-  private positionExplanation(window: SelectionSurfaceWindow): void {
+  private positionExplanation(window: BrowserWindow): void {
     this.cancelExplanationMove()
     if (this.runtime.windowManager.isSelectionExplanationPinned()) return
     const anchor = this.anchor ?? createCursorAnchor()
@@ -1273,7 +1305,7 @@ export class SelectionExplanationAction {
     this.moveTimer = undefined
   }
 
-  private applyExplanationBounds(window: SelectionSurfaceWindow, bounds: Electron.Rectangle): void {
+  private applyExplanationBounds(window: BrowserWindow, bounds: Electron.Rectangle): void {
     this.applyingExplanationBounds = true
     try {
       window.setBounds(bounds, false)
@@ -1284,7 +1316,7 @@ export class SelectionExplanationAction {
     }
   }
 
-  private rememberExplanationSize(window: SelectionSurfaceWindow): void {
+  private rememberExplanationSize(window: BrowserWindow): void {
     if (window.isDestroyed() || this.applyingExplanationBounds) return
     const [width, height] = window.getSize()
     const appliedSize = this.appliedExplanationSize
@@ -1303,6 +1335,7 @@ export class SelectionExplanationAction {
   }
 
   hideExplanation(): void {
+    this.modalInteractions = { count: 0 }
     this.runtime.windowManager.hideOcrHighlight()
     this.lookupVersion += 1
     this.lookupContext = undefined
@@ -1345,6 +1378,7 @@ export class SelectionExplanationAction {
   }
 
   dispose(): void {
+    this.modalInteractions = { count: 0 }
     this.lookupVersion += 1
     this.lookupContext = undefined
     this.dictionaryPayload = undefined
@@ -1355,7 +1389,7 @@ export class SelectionExplanationAction {
     this.onCursorLookup = undefined
   }
 
-  get currentWindow(): SelectionSurfaceWindow | undefined {
+  get currentWindow(): BrowserWindow | undefined {
     const window = this.runtime.windowManager.selectionExplanationWindow
     return window && !window.isDestroyed() ? window : undefined
   }

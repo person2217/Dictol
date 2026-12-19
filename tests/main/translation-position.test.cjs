@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type, @typescript-eslint/no-empty-function */
+/* eslint-disable @typescript-eslint/no-empty-function */
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const Module = require('node:module')
@@ -77,7 +77,8 @@ async function setup(platform = 'win32', scale = 1, workAreaX = 0) {
       createSelectionTranslationWindow: () => window,
       selectionTranslationWindow: window
     },
-    selectionHookService: { getCurrentSelection: () => selection }
+    selectionHookService: { getCurrentSelection: () => selection },
+    translationService: { resolveTargetLanguage: () => 'zh' }
   })
   const { SelectionToolbarController } = await loadTs(
     'src/main/controller/selection-toolbar.ts',

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
 // Run with Electron: electron tests/main/window-position-only.cjs
 const { app, BrowserWindow } = require('electron')
 const os = require('node:os')

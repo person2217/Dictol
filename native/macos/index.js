@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
 const path = require('node:path')
 
 // This package is imported by shared window-management code on Windows too.
@@ -62,6 +61,7 @@ module.exports.attachLiquidGlass = (handle, options) =>
   native().attachLiquidGlass(handle, ...normalizeGlassOptions(options))
 module.exports.attachSelectionPanelLiquidGlass = (panelId, options) =>
   native().attachSelectionPanelLiquidGlass(panelId, ...normalizeGlassOptions(options))
+module.exports.isNativeWindowVisible = (handle) => native().isNativeWindowVisible(handle)
 module.exports.configureElectronPanel = (handle) => {
   const addon = native()
   try {
@@ -77,7 +77,21 @@ module.exports.configureElectronPanel = (handle) => {
     throw error
   }
 }
-module.exports.createSelectionPanel = (...args) => native().createSelectionPanel(...args)
+module.exports.createSelectionPanel = (handle, options, callback) => {
+  const { resizable, movable, level, ignoresMouseEvents, enableLargerThanScreen } = options
+  if (level !== 'screen-saver' && level !== 'floating') {
+    throw new TypeError('Invalid selection panel level')
+  }
+  return native().createSelectionPanel(
+    handle,
+    resizable,
+    movable,
+    level === 'floating',
+    ignoresMouseEvents,
+    enableLargerThanScreen,
+    callback
+  )
+}
 module.exports.destroySelectionPanel = (...args) => native().destroySelectionPanel(...args)
 module.exports.showSelectionPanel = (...args) => native().showSelectionPanel(...args)
 module.exports.hideSelectionPanel = (...args) => native().hideSelectionPanel(...args)

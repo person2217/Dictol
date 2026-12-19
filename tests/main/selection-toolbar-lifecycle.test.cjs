@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
 const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
 const fs = require('node:fs')
@@ -31,7 +30,12 @@ async function loadController(file, platform, mocks) {
   return compiled.exports
 }
 
-async function setup(platform, contextEnabled = false, readContext = async () => undefined) {
+async function setup(
+  platform,
+  contextEnabled = false,
+  readContext = async () => undefined,
+  explanationMocks = {}
+) {
   let config = {
     featureFlags: { lookupWordOnSelection: true },
     shortcuts: {},
@@ -47,6 +51,17 @@ async function setup(platform, contextEnabled = false, readContext = async () =>
   const contextCaptures = []
   const ipcMain = new EventEmitter()
   ipcMain.handle = () => {}
+  class TestBrowserWindow extends EventEmitter {
+    static getFocusedWindow() {
+      return undefined
+    }
+    setIgnoreMouseEvents(ignore) {
+      this.ignoresMouseEvents = ignore
+    }
+    setOpacity(value) {
+      this.opacity = value
+    }
+  }
   class TestNativeSelectionPanel extends EventEmitter {}
   const runtime = {
     mainWindow: { isDestroyed: () => false, webContents: { id: 1 } },
@@ -72,7 +87,8 @@ async function setup(platform, contextEnabled = false, readContext = async () =>
       isSelectionExplanationPinned: () => false,
       createSelectionToolbarWindow() {
         if (this.selectionToolbarWindow) return this.selectionToolbarWindow
-        const window = platform === 'darwin' ? new TestNativeSelectionPanel() : new EventEmitter()
+        const window =
+          platform === 'darwin' ? new TestNativeSelectionPanel() : new TestBrowserWindow()
         const webContents = new EventEmitter()
         Object.assign(webContents, {
           id: 10 + windows.length,
@@ -92,8 +108,6 @@ async function setup(platform, contextEnabled = false, readContext = async () =>
           getSize: () => [300, 44],
           setSize: () => {},
           setBounds: () => {},
-          setIgnoreMouseEvents: () => {},
-          setOpacity: () => {},
           hide: () => {
             window.visible = false
             window.emit('hide')
@@ -129,7 +143,7 @@ async function setup(platform, contextEnabled = false, readContext = async () =>
       }
     },
     electron: {
-      BrowserWindow: { getFocusedWindow: () => undefined },
+      BrowserWindow: TestBrowserWindow,
       ipcMain
     },
     '../native-selection-panel': { NativeSelectionPanel: TestNativeSelectionPanel },
@@ -155,8 +169,18 @@ async function setup(platform, contextEnabled = false, readContext = async () =>
     platform,
     {
       '../lib/selection-position': {
+        containsPoint: (bounds, point) =>
+          point.x >= bounds.x &&
+          point.x < bounds.x + bounds.width &&
+          point.y >= bounds.y &&
+          point.y < bounds.y + bounds.height,
         createCursorAnchor: () => ({ centerX: 400, top: 250, bottom: 250, gap: 16, posLevel: 0 })
-      }
+      },
+      '../selection-window-behavior': {
+        showSelectionWindowInactive: (window) => window.showInactive(),
+        hideSelectionWindow: (window) => window?.hide()
+      },
+      ...explanationMocks
     }
   )
   const explanation = new SelectionExplanationAction(runtime)
@@ -192,6 +216,18 @@ async function setup(platform, contextEnabled = false, readContext = async () =>
     contextCaptures
   }
 }
+
+test('win32: toolbar accepts mouse input only while visually shown', async () => {
+  const { toolbar, select, show, windows } = await setup('win32')
+  select()
+  const window = windows[0]
+  show(window)
+  assert.equal(window.opacity, 1)
+  assert.equal(window.ignoresMouseEvents, false)
+  toolbar.hideToolbar()
+  assert.equal(window.opacity, 0)
+  assert.equal(window.ignoresMouseEvents, true)
+})
 
 for (const platform of ['darwin', 'win32']) {
   test(`${platform}: only a toolbar lookup or shortcut reads context before showing the explanation`, async () => {
@@ -288,18 +324,42 @@ test('consecutive shortcut lookups show only the latest captured selection', asy
   assert.deepEqual(lookups, ['second'])
 })
 
+async function connectSelectionHook(runtime, platform) {
+  const { AppRuntime } = await loadController('../app-runtime.ts', platform, {})
+  const { SelectionHookService } = await loadController('../selection-hook-service.ts', platform, {
+    'node:events': { EventEmitter },
+    'selection-hook': class extends EventEmitter {
+      isRunning = () => true
+      setGlobalFilterMode = () => true
+      setSelectionPassiveMode = () => true
+      getCurrentSelection = () => ({ text: 'shortcut', programName: 'Test' })
+    }
+  })
+  runtime.selectionHookService = new SelectionHookService()
+  runtime.initSelectionHook = AppRuntime.prototype.initSelectionHook
+  runtime.refreshSelectionHook = AppRuntime.prototype.refreshSelectionHook
+  runtime.restartInputServices = runtime.refreshSelectionHook
+  runtime.appConfig.load().shortcuts.lookupWordOnShortcut = 'Alt+D'
+  return runtime.selectionHookService
+}
+
 for (const platform of ['darwin', 'win32']) {
   test(`${platform}: pinned selection updates bypass the toolbar and stop after unpinning`, async () => {
     const first = Promise.withResolvers()
     const second = Promise.withResolvers()
-    const { runtime, toolbar, explanation, windows, toggle } = await setup(
+    const { runtime, toolbar, explanation, windows, toggle, contextCaptures } = await setup(
       platform,
       true,
-      ({ text }) => (text === 'first' ? first.promise : second.promise)
+      ({ text }) => {
+        if (text === 'first') return first.promise
+        if (text === 'second') return second.promise
+      }
     )
-    let pinned = true
+    const service = await connectSelectionHook(runtime, platform)
+    let pinned = false
     let focused = false
     runtime.windowManager.isSelectionExplanationPinned = () => pinned
+    runtime.windowManager.toggleSelectionExplanationPinned = () => (pinned = !pinned)
     runtime.windowManager.selectionExplanationWindow = {
       isDestroyed: () => false,
       isVisible: () => true,
@@ -310,9 +370,9 @@ for (const platform of ['darwin', 'win32']) {
       lookups.push({ word, context })
     }
     toolbar.mount()
-    toggle(false)
-    const select = (text) =>
-      toolbar.handleSelection({ source: 'selection', selection: { text, programName: 'Test' } })
+    assert.equal(toggle(false).ok, true)
+    explanation.togglePin()
+    const select = (text) => service.hook.emit('text-selection', { text, programName: 'Test' })
     select('first')
     select('second')
     const context = { word: 'second', sentence: 'The second word.', context: 'The second word.' }
@@ -325,11 +385,25 @@ for (const platform of ['darwin', 'win32']) {
     focused = true
     select('inside')
     focused = false
-    pinned = false
+    explanation.togglePin()
     select('unpinned')
     await new Promise(setImmediate)
     assert.equal(lookups.length, 1)
     assert.equal(windows.length, 0)
+    assert.deepEqual(
+      contextCaptures.map(({ text }) => text),
+      ['first', 'second']
+    )
+
+    service.handleShortcut()
+    await new Promise(setImmediate)
+    assert.deepEqual(lookups[1], { word: 'shortcut', context: undefined })
+    assert.equal(windows.length, 0)
+
+    assert.equal(toggle(true).ok, true)
+    select('enabled')
+    assert.equal(windows.length, 1)
+    toggle(false)
   })
 }
 
@@ -498,3 +572,226 @@ test('failed setting update preserves the existing toolbar and restores the sett
     toggle(false)
   }
 })
+
+function createPopup(x = 10) {
+  const window = new EventEmitter()
+  return Object.assign(window, {
+    visible: false,
+    isDestroyed: () => false,
+    isVisible: () => window.visible,
+    isFocused: () => false,
+    getBounds: () => ({ x, y: 10, width: 100, height: 100 }),
+    showInactive: () => {
+      window.visible = true
+    },
+    hide: () => {
+      window.visible = false
+      window.emit('hide')
+    }
+  })
+}
+
+function attachExplanation(runtime, explanation) {
+  const window = createPopup()
+  Object.assign(runtime.windowManager, {
+    hideOcrHighlight: () => {},
+    resetSelectionExplanationPinned: () => {},
+    setSelectionExplanationSwitcherVisible: () => {},
+    selectionExplanationWindow: window
+  })
+  window.on('hide', () => explanation.onVisibilityChange())
+  return window
+}
+
+for (const platform of ['darwin', 'win32']) {
+  test(`${platform}: popup subscriptions never reconfigure or restart the resident hook`, async () => {
+    const { runtime, toolbar, explanation, windows } = await setup(platform)
+    const service = await connectSelectionHook(runtime, platform)
+    const hook = service.getHook()
+    let running = false
+    hook.isRunning = () => running
+    let starts = 0
+    hook.start = () => {
+      starts++
+      return (running = true)
+    }
+    hook.stop = () => {
+      running = false
+    }
+    const config = runtime.appConfig.load()
+    config.featureFlags.lookupWordOnSelection = false
+    config.shortcuts.lookupWordOnShortcut = ''
+    config.shortcuts.translateSelection = ''
+    const window = attachExplanation(runtime, explanation)
+    const translation = createPopup(200)
+    Object.assign(translation, {
+      webContents: Object.assign(new EventEmitter(), {
+        id: 11,
+        setWindowOpenHandler: () => {},
+        send: () => {}
+      }),
+      setBounds: () => {},
+      loadURL: async () => {}
+    })
+    runtime.windowManager.createSelectionTranslationWindow = () => translation
+    runtime.windowManager.selectionTranslationWindow = translation
+    runtime.translationService = { resolveTargetLanguage: () => 'zh' }
+    const { TranslationActions } = await loadController('../action/translation.ts', platform, {
+      '../lib/selection-position': await loadController(
+        '../lib/selection-position.ts',
+        platform,
+        {}
+      ),
+      '../output-path': { resolveRendererUrl: () => 'about:blank' },
+      '../selection-window-behavior': {
+        showSelectionWindowInactive: (target) => target.showInactive(),
+        hideSelectionWindow: (target) => target.hide()
+      }
+    })
+    toolbar.translation = new TranslationActions(runtime)
+    toolbar.mount()
+    runtime.refreshSelectionHook()
+    assert.equal(running, true)
+    runtime.appConfig.load = () => assert.fail('popup visibility must not read settings')
+
+    explanation.showExplanationWindow(window)
+    assert.deepEqual(service.getStatus(), { running: true, passiveMode: true })
+    assert.equal(hook.listenerCount('mouse-down'), 1)
+    hook.emit('text-selection', { text: 'word', programName: 'Test' })
+    assert.equal(windows.length, 0)
+    hook.emit('mouse-down', { x: 20, y: 20 })
+    assert.equal(window.isVisible(), true)
+    assert.equal(running, true)
+
+    hook.emit('mouse-down', { x: 500, y: 500 })
+    assert.equal(window.isVisible(), false)
+    assert.equal(hook.listenerCount('mouse-down'), 0)
+    toolbar.translation.showSelection('translated text', { x: 200, y: 10 })
+    translation.webContents.emit('did-finish-load')
+    explanation.showExplanationWindow(window)
+    assert.equal(hook.listenerCount('mouse-down'), 1)
+    hook.emit('mouse-down', { x: 220, y: 20 })
+    assert.equal(window.isVisible(), false)
+    assert.equal(translation.isVisible(), true)
+    toolbar.translation.togglePin()
+    hook.emit('mouse-down', { x: 500, y: 500 })
+    assert.equal(translation.isVisible(), true)
+    toolbar.translation.togglePin()
+    hook.emit('mouse-down', { x: 500, y: 500 })
+    assert.equal(translation.isVisible(), false)
+    assert.equal(running, true)
+    assert.equal(starts, 1)
+    assert.equal(hook.listenerCount('mouse-wheel'), 0)
+    assert.equal(hook.listenerCount('mouse-down'), 0)
+  })
+}
+
+for (const platform of ['darwin', 'win32']) {
+  test(`${platform}: the explanation owns its text and image menus and save dialogs`, async () => {
+    let menu
+    let failPopup = false
+    let dialogResult
+    const writes = []
+    const images = await loadController('../lib/dictionary-context-image.ts', platform, {
+      'node:path': path,
+      'node:fs/promises': { writeFile: async (file) => writes.push(file) },
+      electron: { dialog: { showSaveDialog: () => dialogResult.promise } }
+    })
+    const { runtime, toolbar, explanation, subscriptions } = await setup(
+      platform,
+      false,
+      undefined,
+      {
+        electron: {
+          BrowserWindow: EventEmitter,
+          Menu: {
+            buildFromTemplate: (items) => ({
+              popup(options) {
+                if (failPopup) throw new Error('menu failed')
+                menu = { items, close: options.callback }
+              }
+            })
+          }
+        },
+        '../lib/dictionary-context-image': images,
+        '../../shared/selection-explanation': { SELECTION_EXPLANATION_MAX_WORD_LENGTH: 200 }
+      }
+    )
+    const window = attachExplanation(runtime, explanation)
+    toolbar.mount()
+    const view = { getBounds: () => ({ x: 0, y: 0 }), webContents: {} }
+    const outside = () => subscriptions.emit('mouse', { x: 140, y: 130 })
+    const open = (params) => {
+      explanation.showExplanationWindow(window)
+      explanation.showContextMenu(view, { x: 98, y: 95, ...params })
+    }
+    open({ selectionText: 'word' })
+    outside()
+    assert.equal(window.visible, true)
+    let copied
+    explanation.copyText = async (text) => {
+      copied = text
+    }
+    menu.items.find((item) => item.label === '复制').click()
+    assert.equal(copied, 'word')
+    menu.close()
+    outside() // The menu click can reach Node after the native menu closes.
+    assert.equal(window.visible, true)
+    await new Promise(setImmediate)
+    outside()
+    assert.equal(window.visible, false)
+
+    for (const result of ['cancel', 'save', 'error']) {
+      dialogResult = Promise.withResolvers()
+      open({ hasImageContents: true, srcURL: 'data:image/png;base64,YQ==' })
+      outside()
+      assert.equal(window.visible, true)
+      const download = menu.items.find((item) => item.label === '下载图片')
+      if (result === 'save') menu.close()
+      const completion = download.click()
+      if (result !== 'save') menu.close()
+      await new Promise(setImmediate)
+      outside()
+      assert.equal(window.visible, true)
+      if (result === 'error') dialogResult.reject(new Error('dialog failed'))
+      else dialogResult.resolve({ canceled: result === 'cancel', filePath: 'saved.png' })
+      await completion
+      await new Promise(setImmediate)
+      outside()
+      assert.equal(window.visible, false)
+    }
+    assert.deepEqual(writes, ['saved.png'])
+
+    dialogResult = Promise.withResolvers()
+    open({ hasImageContents: true, srcURL: 'data:image/png;base64,YQ==' })
+    const previous = menu.items.find((item) => item.label === '下载图片').click()
+    menu.close()
+    await new Promise(setImmediate)
+    explanation.hideExplanation()
+    assert.equal(window.visible, false)
+    open({ selectionText: 'reopened' })
+    dialogResult.resolve({ canceled: true })
+    await previous
+    await new Promise(setImmediate)
+    outside()
+    assert.equal(window.visible, true)
+    menu.close()
+    await new Promise(setImmediate)
+    outside()
+    assert.equal(window.visible, false)
+
+    open({ selectionText: 'dismiss menu' })
+    outside()
+    assert.equal(window.visible, true)
+    menu.close()
+    await new Promise(setImmediate)
+    outside()
+    assert.equal(window.visible, false)
+
+    failPopup = true
+    open({ selectionText: 'cannot show menu' })
+    await new Promise(setImmediate)
+    outside()
+    assert.equal(window.visible, false)
+  })
+}

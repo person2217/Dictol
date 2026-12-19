@@ -26,14 +26,20 @@ export declare function attachSelectionPanelLiquidGlass(
   panelId: number,
   options?: LiquidGlassOptions
 ): boolean
+export declare function isNativeWindowVisible(nativeWindowHandle: Buffer): boolean
 export declare function configureElectronPanel(nativeWindowHandle: Buffer): void
+export interface SelectionPanelOptions {
+  resizable: boolean
+  movable: boolean
+  level: 'screen-saver' | 'floating'
+  ignoresMouseEvents: boolean
+  enableLargerThanScreen: boolean
+}
 export declare function createSelectionPanel(
-  panelId: number,
   nativeWindowHandle: Buffer,
-  resizable: boolean,
-  movable: boolean,
+  options: SelectionPanelOptions,
   callback: PanelCallback
-): void
+): number
 export declare function destroySelectionPanel(panelId: number): void
 export declare function getSelectionPanelBounds(panelId: number): SelectionPanelBounds
 export declare function hideSelectionPanel(panelId: number): void

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
 // Run with Electron: electron tests/main/explanation-native-geometry.cjs
 const { app, screen } = require('electron')
 const assert = require('node:assert/strict')

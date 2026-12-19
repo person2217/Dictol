@@ -364,7 +364,7 @@ export class SelectionToolbarController extends BaseController {
     }
 
     const window = this.currentToolbarWindow
-    if (!window) return
+    if (!(window instanceof BrowserWindow)) return
     this.pendingToolbarRenderRequestId = undefined
     window.setIgnoreMouseEvents(false)
     window.setOpacity(1)
@@ -420,7 +420,7 @@ export class SelectionToolbarController extends BaseController {
     this.positionToolbar(window, toolbarSize)
     window.webContents.send('selection-toolbar:update', payload)
 
-    if (process.platform === 'win32') {
+    if (process.platform === 'win32' && window instanceof BrowserWindow) {
       if (this.toolbarVisible) this.handleToolbarHidden()
       this.pendingToolbarRenderRequestId = requestId
       // Do not toggle native visibility after the first presentation. Transparent
@@ -536,7 +536,7 @@ export class SelectionToolbarController extends BaseController {
     this.pendingToolbarCapture = undefined
     this.pendingToolbarRenderRequestId = undefined
     const window = this.currentToolbarWindow
-    if (process.platform === 'win32' && window?.isVisible()) {
+    if (process.platform === 'win32' && window instanceof BrowserWindow && window.isVisible()) {
       // Keep the native surface alive and click-through; the next renderer frame
       // can be revealed by opacity without another hide/show compositor cycle.
       window.setIgnoreMouseEvents(true)

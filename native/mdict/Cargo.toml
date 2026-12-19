@@ -16,6 +16,10 @@ crate-type = ["rlib", "cdylib"]
 name = "mdict"
 path = "src/main.rs"
 
+[[test]]
+name = "cli"
+path = "../../tests/native/mdict/cli.rs"
+
 [features]
 node = ["dep:napi", "dep:napi-derive", "dep:napi-build"]
 

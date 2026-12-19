@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/explicit-function-return-type */
 ;(() => {
   const initialize = () => {
     // 一个原生的 toast 组件

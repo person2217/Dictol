@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
 const assert = require('node:assert/strict')
 const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
@@ -15,8 +14,10 @@ async function loadModules() {
       contents: [
         "export { parseWebServerConfigInput, DEFAULT_WEB_SERVER_CONFIG } from './src/shared/web-server'",
         "export { AppConfigStore } from './src/main/app-config'",
-        "export { createConcatenatedEntryDocument, rewriteDictionaryCss } from './src/main/concatenated-entry'",
+        "export { createConcatenatedEntryDocument } from './src/main/aggregate-entry-rewriter'",
+        "export { rewriteDictionaryCss } from './src/main/entry-css-rewriter'",
         "export { createWebEntryDocument } from './src/main/entry-document'",
+        "export { isLocalCompanionPath } from './src/main/local-companion'",
         "export { createWebDictionaryApp } from './src/main/web-server-app'"
       ].join('\n'),
       resolveDir: root,
@@ -326,7 +327,7 @@ test('concatenated-entry web target rewrites CSS, media, sound://, file://, and 
     { target: 'web' }
   )
 
-  assert.match(html, /href="\/api\/dict\/7\/oald\.css\?dictol-aggregate=1&amp;v=2"/)
+  assert.match(html, /href="\/api\/dict\/7\/oald\.css\?dictol-aggregate=1&amp;v=3"/)
   assert.match(html, /src="\/api\/dict\/7\/pics\/bird\.png"/)
   assert.match(html, /href="\/api\/dict\/7\/uk\/wren\.mp3"/)
   assert.match(html, /data-dictol-audio="1"/)
@@ -351,8 +352,8 @@ test('concatenated-entry web target rewrites CSS, media, sound://, file://, and 
     7,
     { target: 'web' }
   )
-  assert.match(scopedExternal, /sub\.css\?dictol-aggregate=1&v=2/)
-  assert.match(scopedExternal, /\.dictol-dictionary-7/)
+  assert.match(scopedExternal, /sub\.css\?dictol-aggregate=1&v=3/)
+  assert.match(scopedExternal, /\.dictol-body-7 \.title/)
 
   const viewportCssInput = `
     .wrap { min-height: 100vh; max-height: calc(100dvh - 20px); padding: 2svh 4vmin; width: 50vmax; }
@@ -393,6 +394,8 @@ test('Hono web app reads SQLite readonly, live-updates groups, enforces startup 
   writeFileSync(path.join(rendererRoot, 'favicon.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
   writeFileSync(path.join(rendererRoot, 'favicon.ico'), Buffer.from([0x00, 0x00, 0x01, 0x00]))
   writeFileSync(path.join(dict1Dir, 'style.css'), '.sense { color: green; }')
+  writeFileSync(path.join(dict1Dir, 'local.js'), 'window.loaded = true')
+  writeFileSync(path.join(dict1Dir, 'uk'), 'not a directory')
   writeFileSync(path.join(dict1Dir, 'override.txt'), 'companion-override')
 
   const mdx1 = path.join(dict1Dir, 'dict1.mdx')
@@ -438,7 +441,8 @@ test('Hono web app reads SQLite readonly, live-updates groups, enforces startup 
         mdd1,
         new Map([
           ['override.txt', Buffer.from('mdd-version')],
-          ['uk/ephemeral.mp3', audioBytes]
+          ['uk/ephemeral.mp3', audioBytes],
+          ['sound/a:b?#100%.mp3', audioBytes]
         ])
       ]
     ])
@@ -563,11 +567,23 @@ test('Hono web app reads SQLite readonly, live-updates groups, enforces startup 
     assert.equal(companionResp.status, 200)
     assert.equal(await companionResp.text(), 'companion-override')
 
+    const localOnly = await handle.app.request('/api/dict/1/local.js', {
+      headers: { cookie: cookiePair }
+    })
+    assert.equal(localOnly.status, 200)
+    assert.equal(await localOnly.text(), 'window.loaded = true')
+
     const cssResp = await handle.app.request('/api/dict/1/style.css?dictol-aggregate=1', {
       headers: { cookie: cookiePair }
     })
     assert.equal(cssResp.status, 200)
     assert.match(await cssResp.text(), /\.dictol-dictionary-1 \.sense/)
+
+    const specialAudio = await handle.app.request('/api/dict/1/sound/a%3Ab%3F%23100%25.mp3', {
+      headers: { cookie: cookiePair }
+    })
+    assert.equal(specialAudio.status, 200)
+    assert.deepEqual(Buffer.from(await specialAudio.arrayBuffer()), audioBytes)
 
     const rangeResp = await handle.app.request('/api/dict/1/uk/ephemeral.mp3', {
       headers: { cookie: cookiePair, range: 'bytes=0-3' }
@@ -687,5 +703,19 @@ test('Hono web app reads SQLite readonly, live-updates groups, enforces startup 
     db.close()
     delete globalThis.__webServerNativeMock
     rmSync(rootDir, { recursive: true, force: true })
+  }
+})
+
+test('companion paths respect platform filenames and remain relative', async () => {
+  const { isLocalCompanionPath: valid } = await loadModules()
+  for (const platform of ['win32', 'darwin', 'linux']) {
+    assert.ok(valid('UK/中文#100%@.mp3', platform))
+    for (const key of ['', '/x', 'a/../x', './x', 'a\\x', 'a\0x', 'a/']) {
+      assert.equal(valid(key, platform), false, key)
+    }
+  }
+  for (const key of ['a:b.mp3', 'dir/a?.mp3', 'NUL.txt', 'com1/x', 'a.', 'x ']) {
+    assert.equal(valid(key, 'win32'), false, key)
+    assert.ok(valid(key, 'darwin'), key)
   }
 })

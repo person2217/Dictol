@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/explicit-function-return-type */
 ;(() => {
   const initialize = () => {
     const sections = Array.from(document.querySelectorAll('.dictol-dictionary-section'))

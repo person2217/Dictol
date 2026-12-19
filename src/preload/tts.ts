@@ -7,6 +7,8 @@ import {
   type TtsStateListener,
   type TtsVoice
 } from '../shared/tts'
+
+const SYSTEM_AUTO_PRONOUNCE_DELAY_MS = 150
 const SUPPORTED_LANGUAGE_CODES = new Set(['zh', 'en', 'ja', 'ko', 'fr', 'de'])
 
 function isSupportedSystemVoice(voice: SpeechSynthesisVoice): boolean {
@@ -139,7 +141,7 @@ export function createTtsPlayback(): TtsPlayback {
   })
 
   return {
-    speak(text, onStateChange) {
+    speak(text, onStateChange, options) {
       active?.cancel()
       const value = typeof text === 'string' ? text.trim() : ''
       if (!value || value.length > TTS_MAX_TEXT_LENGTH) {
@@ -167,9 +169,19 @@ export function createTtsPlayback(): TtsPlayback {
 
       void ipcRenderer
         .invoke('tts:get-config')
-        .then((config: TtsConfig | null) => {
+        .then(async (config: TtsConfig | null) => {
           if (finished) return
           if (!config) throw new Error('无法读取朗读设置。')
+          if (config.engine === 'system' && options?.trigger === 'auto') {
+            await new Promise<void>((resolve) => {
+              const timer = setTimeout(resolve, SYSTEM_AUTO_PRONOUNCE_DELAY_MS)
+              stopEngine = () => {
+                clearTimeout(timer)
+                resolve()
+              }
+            })
+            if (finished) return
+          }
           stopEngine = engines[config.engine].speak(value, config, notify)
           if (finished) stopEngine()
         })

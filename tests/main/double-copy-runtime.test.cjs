@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
 const assert = require('node:assert/strict')
 const { readFileSync } = require('node:fs')
 const Module = require('node:module')
@@ -24,8 +23,10 @@ function setup() {
   runtime.windowManager = { isSelectionExplanationPinned: () => false }
   runtime.selectionHookService = {
     stop: () => calls.push('stop selection'),
-    getCapabilities: () => {
-      throw new Error('Selection hook must remain unused')
+    getCapabilities: () => ({ supported: true }),
+    start: (options) => {
+      calls.push(options)
+      return { running: true }
     }
   }
   runtime.actions = {
@@ -39,11 +40,11 @@ function setup() {
   return { runtime, config, calls }
 }
 
-test('enabling only double copy does not start the selection hook', () => {
+test('double copy and the resident passive hook start independently', () => {
   const { runtime, config, calls } = setup()
   runtime.initSelectionHook(config)
   assert.equal(runtime.restartDoubleCopyLookup(), true)
-  assert.deepEqual(calls, ['stop selection', ['double copy', true]])
+  assert.deepEqual(calls, [{ passiveMode: true, excludedPrograms: [] }, ['double copy', true]])
 })
 
 test('restarting double copy neither stops nor restarts selection monitoring', () => {
@@ -59,28 +60,36 @@ test('restarting double copy neither stops nor restarts selection monitoring', (
 })
 
 for (const shortcut of ['', 'Alt+D']) {
-  test(`pinning enables live selection and unpinning restores ${shortcut ? 'passive mode' : 'a stopped hook'}`, () => {
+  test(`unpinning restores passive mode ${shortcut ? 'with' : 'without'} a shortcut`, () => {
     const { runtime, config, calls } = setup()
     config.shortcuts.lookupWordOnShortcut = shortcut
     config.selection.excludedPrograms = ['Excluded']
     let pinned = true
     runtime.windowManager.isSelectionExplanationPinned = () => pinned
-    runtime.selectionHookService.getCapabilities = () => ({ supported: true })
-    runtime.selectionHookService.start = (options) => {
-      calls.push(options)
-      return { running: true }
-    }
     runtime.refreshSelectionHook()
     assert.deepEqual(calls[0], { passiveMode: false, excludedPrograms: ['Excluded'] })
     pinned = false
     runtime.refreshSelectionHook()
-    assert.deepEqual(
-      calls[1],
-      shortcut ? { passiveMode: true, excludedPrograms: ['Excluded'] } : 'stop selection'
-    )
+    assert.deepEqual(calls[1], { passiveMode: true, excludedPrograms: ['Excluded'] })
     assert.equal(config.featureFlags.lookupWordOnSelection, false)
     runtime.disposed = true
     runtime.refreshSelectionHook()
     assert.equal(calls.length, 2)
   })
 }
+
+test('changing either selection shortcut only initializes an unavailable hook', () => {
+  const { runtime, config, calls } = setup()
+  config.shortcuts = { lookupWordOnShortcut: 'Alt+D', translateSelection: 'Alt+T' }
+  runtime.shortcutRegister = { unregister: () => {}, register: () => true }
+  runtime.selectionHookService.getStatus = () => ({ running: true })
+  runtime.restartLookupWordShortcut()
+  assert.equal(runtime.restartSelectionTranslationShortcut(), true)
+  assert.deepEqual(calls, [])
+  runtime.selectionHookService.getStatus = () => ({ running: calls.length > 0 })
+  runtime.restartLookupWordShortcut()
+  assert.equal(calls.length, 1)
+  calls.length = 0
+  assert.equal(runtime.restartSelectionTranslationShortcut(), true)
+  assert.equal(calls.length, 1)
+})

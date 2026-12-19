@@ -43,35 +43,36 @@ type SelectionHookEvents = {
 export class SelectionHookService implements ShortcutHandler {
   readonly eventBus = new EventEmitter<SelectionHookEvents>()
   private hook: SelectionHookInstance | undefined
-  private config: SelectionHookConfig = { passiveMode: true, excludedPrograms: [] }
+  private passiveMode = true
+  private disposed = false
 
   start(config: SelectionHookConfig): SelectionHookStatus {
-    const nextConfig = validateConfig(config)
-    // passive mode 只供快捷键主动读取选区，不能保留实时取词的程序过滤，
+    if (this.disposed) return this.getStatus()
+    validateConfig(config)
+    // 被动模式用于快捷键读取选区和弹窗外部点击，不能保留实时取词的程序过滤，
     // 否则被排除程序中的快捷键取词也会被原生 hook 拦截。
-    const appliedConfig: SelectionHookConfig = {
-      ...nextConfig,
-      excludedPrograms: nextConfig.passiveMode ? [] : nextConfig.excludedPrograms
-    }
+    const excludedPrograms = config.passiveMode ? [] : config.excludedPrograms
 
     try {
       const hook = this.getHook()
-      const filterMode = appliedConfig.excludedPrograms.length > 0 ? 2 : 0
-      if (!hook.setGlobalFilterMode(filterMode, appliedConfig.excludedPrograms)) {
+      const filterMode = excludedPrograms.length > 0 ? 2 : 0
+      if (!hook.setGlobalFilterMode(filterMode, excludedPrograms)) {
         console.error('Failed to update selection hook global filter')
         this.stop()
         return this.getStatus()
       }
-      if (!hook.setSelectionPassiveMode(nextConfig.passiveMode)) {
-        console.error(`Failed to set selection passive mode to ${nextConfig.passiveMode}`)
+      if (!hook.setSelectionPassiveMode(config.passiveMode)) {
+        console.error(`Failed to set selection passive mode to ${config.passiveMode}`)
         this.stop()
         return this.getStatus()
       }
 
-      this.config = appliedConfig
       if (!hook.isRunning() && !hook.start()) {
         console.error('Failed to start selection hook')
+        this.passiveMode = true
+        return this.getStatus()
       }
+      this.passiveMode = config.passiveMode
     } catch (error) {
       console.error('Failed to initialize selection hook', error)
       this.stop()
@@ -80,6 +81,7 @@ export class SelectionHookService implements ShortcutHandler {
   }
 
   stop(): void {
+    this.passiveMode = true
     if (this.hook?.isRunning()) this.hook.stop()
   }
 
@@ -88,6 +90,7 @@ export class SelectionHookService implements ShortcutHandler {
   }
 
   dispose(): void {
+    this.disposed = true
     this.stop()
     this.hook?.cleanup()
     this.hook = undefined
@@ -111,7 +114,7 @@ export class SelectionHookService implements ShortcutHandler {
   getStatus(): SelectionHookStatus {
     return {
       running: this.hook?.isRunning() ?? false,
-      passiveMode: this.config.passiveMode
+      passiveMode: this.passiveMode
     }
   }
 
@@ -133,12 +136,14 @@ export class SelectionHookService implements ShortcutHandler {
   }
 
   onMouseDown(listener: MouseDownListener): () => void {
+    if (this.disposed) return () => undefined
     const hook = this.getHook()
     hook.on('mouse-down', listener)
     return () => hook.off('mouse-down', listener)
   }
 
   onMouseWheel(listener: MouseWheelListener): () => void {
+    if (this.disposed) return () => undefined
     const hook = this.getHook()
     hook.on('mouse-wheel', listener)
     return () => hook.off('mouse-wheel', listener)
@@ -160,7 +165,7 @@ export class SelectionHookService implements ShortcutHandler {
   }
 
   private readonly handleTextSelection = (selection: TextSelectionData): void => {
-    if (this.config.passiveMode) return
+    if (this.passiveMode) return
     this.emitSelection(selection, 'selection')
   }
 
@@ -169,16 +174,12 @@ export class SelectionHookService implements ShortcutHandler {
   }
 }
 
-function validateConfig(config: SelectionHookConfig): SelectionHookConfig {
+function validateConfig(config: SelectionHookConfig): void {
   if (typeof config.passiveMode !== 'boolean') throw new Error('passiveMode 必须是 boolean')
   if (
     !Array.isArray(config.excludedPrograms) ||
     config.excludedPrograms.some((program) => typeof program !== 'string' || !program.trim())
   ) {
     throw new Error('excludedPrograms 必须是有效的程序名称数组')
-  }
-  return {
-    passiveMode: config.passiveMode,
-    excludedPrograms: [...config.excludedPrograms]
   }
 }

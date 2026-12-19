@@ -1,0 +1,47 @@
+#ifndef DICTOL_AX_TEXT_MARKER_H
+#define DICTOL_AX_TEXT_MARKER_H
+
+#import <ApplicationServices/ApplicationServices.h>
+
+// 旧版 SDK 的 AXWebConstants.h 缺少部分 TextMarker 属性名，按新版 SDK 的定义补齐。
+#ifndef kAXSelectedTextMarkerRangeAttribute
+#define kAXSelectedTextMarkerRangeAttribute CFSTR("AXSelectedTextMarkerRange")
+#endif
+
+#ifndef kAXLengthForTextMarkerRangeParameterizedAttribute
+#define kAXLengthForTextMarkerRangeParameterizedAttribute CFSTR("AXLengthForTextMarkerRange")
+#endif
+
+#ifndef kAXStringForTextMarkerRangeParameterizedAttribute
+#define kAXStringForTextMarkerRangeParameterizedAttribute CFSTR("AXStringForTextMarkerRange")
+#endif
+
+#ifndef kAXAttributedStringForTextMarkerRangeParameterizedAttribute
+#define kAXAttributedStringForTextMarkerRangeParameterizedAttribute CFSTR("AXAttributedStringForTextMarkerRange")
+#endif
+
+#ifndef kAXBoundsForTextMarkerRangeParameterizedAttribute
+#define kAXBoundsForTextMarkerRangeParameterizedAttribute CFSTR("AXBoundsForTextMarkerRange")
+#endif
+
+#ifndef kAXUIElementForTextMarkerParameterizedAttribute
+#define kAXUIElementForTextMarkerParameterizedAttribute CFSTR("AXUIElementForTextMarker")
+#endif
+
+#ifndef kAXTextMarkerRangeForUIElementParameterizedAttribute
+#define kAXTextMarkerRangeForUIElementParameterizedAttribute CFSTR("AXTextMarkerRangeForUIElement")
+#endif
+
+#ifndef kAXPreviousTextMarkerForTextMarkerParameterizedAttribute
+#define kAXPreviousTextMarkerForTextMarkerParameterizedAttribute CFSTR("AXPreviousTextMarkerForTextMarker")
+#endif
+
+#ifndef kAXParagraphTextMarkerRangeForTextMarkerParameterizedAttribute
+#define kAXParagraphTextMarkerRangeForTextMarkerParameterizedAttribute CFSTR("AXParagraphTextMarkerRangeForTextMarker")
+#endif
+
+#ifndef kAXTextMarkerRangeForUnorderedTextMarkersParameterizedAttribute
+#define kAXTextMarkerRangeForUnorderedTextMarkersParameterizedAttribute CFSTR("AXTextMarkerRangeForUnorderedTextMarkers")
+#endif
+
+#endif

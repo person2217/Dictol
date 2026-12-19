@@ -21,6 +21,14 @@
 }
 
 /* 多词典模式 */
+:where(#dictol-aggregate .dictol-dictionary-entry > dictol-head) {
+  display: none;
+}
+
+:where(#dictol-aggregate .dictol-dictionary-entry > dictol-body) {
+  display: block;
+}
+
 body#dictol-aggregate {
   padding: 0px !important;
   margin: 0;

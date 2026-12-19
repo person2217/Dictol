@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
 const assert = require('node:assert/strict')
 const Module = require('node:module')
 const path = require('node:path')
@@ -29,14 +28,70 @@ test('selection and shortcut emit selected text without requesting context', asy
   const service = new SelectionHookService()
   const captures = []
   service.onSelection((capture) => captures.push(capture))
-  service.config.passiveMode = false
+  service.hook = {
+    isRunning: () => true,
+    setGlobalFilterMode: () => true,
+    setSelectionPassiveMode: () => true,
+    getCurrentSelection: () => ({ text: 'shortcut' })
+  }
+  service.start({ passiveMode: false, excludedPrograms: [] })
   service.handleTextSelection({ text: 'selected' })
-  service.hook = { isRunning: () => true, getCurrentSelection: () => ({ text: 'shortcut' }) }
   service.handleShortcut()
   assert.deepEqual(captures, [
     { source: 'selection', selection: { text: 'selected' } },
     { source: 'shortcut', selection: { text: 'shortcut' } }
   ])
+})
+
+test('configuration is reapplied without restarting a running hook and failures allow retry', async () => {
+  const { SelectionHookService } = await load('src/main/selection-hook-service.ts')
+  const service = new SelectionHookService()
+  const calls = []
+  let running = false
+  let available = false
+  service.hook = {
+    isRunning: () => running,
+    setGlobalFilterMode: (mode, programs) => {
+      calls.push([mode, programs])
+      return true
+    },
+    setSelectionPassiveMode: (passive) => {
+      calls.push(passive)
+      return !running || available
+    },
+    start: () => {
+      calls.push('start')
+      return (running = available)
+    },
+    stop: () => {
+      calls.push('stop')
+      running = false
+    },
+    cleanup: () => calls.push('cleanup')
+  }
+  const passive = { passiveMode: true, excludedPrograms: [] }
+  const active = { passiveMode: false, excludedPrograms: ['Editor'] }
+  assert.equal(service.start(passive).running, false)
+  available = true
+  assert.equal(service.start(passive).running, true)
+  assert.deepEqual(calls.splice(0), [[0, []], true, 'start', [0, []], true, 'start'])
+  service.start({ ...passive, excludedPrograms: ['Editor'] })
+  assert.deepEqual(calls.splice(0), [[0, []], true])
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(service.start(active), { running: true, passiveMode: false })
+    assert.deepEqual(calls.splice(0), [[2, ['Editor']], false])
+  }
+  available = false
+  assert.equal(service.start(passive).running, false)
+  available = true
+  assert.equal(service.start(active).running, true)
+  assert.deepEqual(calls.splice(0), [[0, []], true, 'stop', [2, ['Editor']], false, 'start'])
+  service.dispose()
+  assert.equal(service.start(passive).running, false)
+  service.onMouseDown(() => {})()
+  service.onMouseWheel(() => {})()
+  assert.equal(service.hook, undefined)
+  assert.deepEqual(calls, ['stop', 'cleanup'])
 })
 
 test('dictionary explanation retains AI lookup without a contextual selection button', async () => {

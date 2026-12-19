@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/explicit-function-return-type */
-
 import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
 import fs, { readFileSync } from 'node:fs'

@@ -5,7 +5,8 @@ import {
   ENTRY_CONTEXT_MENU_URL,
   ENTRY_GLOBAL_STYLE_URL
 } from './entry-assets'
-import { findChildNode } from './html-rewritter'
+import { findChildNode } from './entry-html-rewriter'
+import { rewriteSingleEntryHtml } from './single-entry-rewriter'
 
 export function createEntryDocument(
   html: string,
@@ -29,6 +30,10 @@ export function createEntryDocument(
     "object-src 'none'"
   ].join('; ')
   const document = parse(html)
+  if (dictionaryId !== 'aggregate') {
+    rewriteSingleEntryHtml(document, Number(dictionaryId))
+  }
+
   const htmlElement = findChildNode(document, ['html'])!
   const head = findChildNode(htmlElement, ['head'])!
   const createHeadElement = (
