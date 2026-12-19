@@ -163,7 +163,11 @@ export function parseDictionaryIdFromReferrer(value: string): number | null {
   return parseDictionaryHostname(url.hostname)
 }
 
-export function parseNativeDictionaryResourcePath(
+/**
+ * 按未绑定词典的资源 URL 解析，将主机名作为路径首段，例如 sound://uk/a.mp3 对应 uk/a.mp3。
+ * 默认返回解码后的资源键。fullPath 模式逐段编码路径，并保留查询参数和片段。
+ */
+export function parseUnscopedResourcePath(
   value: string,
   expectedScheme: 'sound' | 'snd' | 'audio' | 'file',
   fullPath = false
@@ -176,10 +180,14 @@ export function parseNativeDictionaryResourcePath(
   const authority = url.hostname ? `/${url.hostname}` : ''
   const resourcePath = decodeResourcePath(`${authority}${url.pathname}`)
   if (!resourcePath || !fullPath) return resourcePath
-  return `${resourcePath.split('/').map(encodeURIComponent).join('/')}${url.search}${url.hash}`
+  return `${encodeResourcePath(resourcePath)}${url.search}${url.hash}`
 }
 
-export function parseNativeDictionaryResourceLocation(
+/**
+ * 解析已绑定词典的资源 URL，从 dictionary-<id>.dictol 主机名提取词典 ID，
+ * 从 pathname 解码资源键。主机名未标识词典时返回 null。
+ */
+export function parseScopedResourceUrl(
   value: string,
   expectedScheme: 'sound' | 'snd' | 'audio' | 'file'
 ): NativeDictionaryResourceLocation | null {
@@ -195,84 +203,63 @@ export function parseNativeDictionaryResourceLocation(
 const NATIVE_AUDIO_SCHEMES = ['sound', 'snd', 'audio'] as const
 
 /**
- * 把词典内部的音源链接（`sound://`、`snd://`、`audio://`）归一化为携带 dictionary ID 的形式。
+ * 解析 sound://、snd:// 和 audio:// 链接，返回桌面端 URL 和 Web 端使用的编码路径。
+ * 先识别已携带词典 ID 的链接。对原始链接，将协议后的整段内容视为 MDD 资源路径，
+ * 避免把文件名里的 @、:、?、# 解释为用户信息、端口、查询参数或片段。
+ * 路径解码一次，校验后按 / 分段编码。未提供有效词典 ID 时保留原 URL。
  *
- * 词典把 MDD 资源路径整段写在 `sound://` 之后（例如 `sound://hwd/bre/2/x.mp3`，其中 `hwd`
- * 是资源目录的第一段），但 URL 解析会把第一段当 authority：`hwd` 变成 hostname 且被折叠成
- * 小写，`a:b.mp3` 被当成非法端口，`a@b.mp3` 被拆成 userinfo，`a#b.mp3` 被截成 fragment。
- *
- * 这里把 payload 当作不透明资源路径：不进 authority，也不走 URL 解析，而是先
- * `decodeURIComponent` 一次再逐段 `encodeURIComponent` 塞进 path，dictionary ID 写进
- * authority：
- *   sound://<payload> → sound://dictionary-<id>.dictol/<encoded payload>
- * 输出形式与多词典聚合模式一致，复用同一套资源解析路径；文件名里的 `:`、`@`、`#`、`?`、
- * 大小写、空格与非 ASCII 字符由构造保证原样往返。
+ * 其他协议返回 null。音源路径无效时保留原 URL，并将 encodedPath 设为 null。
  */
-export function rewriteNativeDictionaryResourceUrl(value: string, dictionaryId: number): string {
+export function parseDictionaryAudioUrl(
+  value: string,
+  dictionaryId?: number
+): {
+  encodedPath: string | null
+  url: string
+} | null {
   const trimmed = value.trim()
-  if (!trimmed) return value
-  const numericDictionaryId = parsePositiveSafeInteger(String(dictionaryId))
-  if (numericDictionaryId === null) return value
+  const separator = trimmed.indexOf('://')
+  if (separator < 0) return null
+  const protocol = trimmed.slice(0, separator).toLowerCase()
+  const scheme = NATIVE_AUDIO_SCHEMES.find((name) => name === protocol)
+  if (!scheme) return null
 
-  for (const scheme of NATIVE_AUDIO_SCHEMES) {
-    const prefix = `${scheme}://`
-    if (!trimmed.toLowerCase().startsWith(prefix)) continue
-    // 已经是 dictionary-N.dictol 形式，避免重复改写
-    if (parseNativeDictionaryResourceLocation(trimmed, scheme)) return value
-    const encodedPath = encodeNativeAudioPayload(trimmed.slice(prefix.length))
-    if (!encodedPath) return value
-    return `${scheme}://dictionary-${numericDictionaryId}.dictol/${encodedPath}`
-  }
-
-  return value
-}
-
-/**
- * 取出音源链接归一化后的资源路径（逐段百分号编码），无法识别时返回 null。
- * 供聚合模式的 web 目标复用同一套编码，保证 `/api/dict/<id>/<path>` 与桌面端一致。
- */
-export function encodeNativeDictionaryAudioResourcePath(value: string): string | null {
-  const trimmed = value.trim()
-  if (!trimmed) return null
-
-  for (const scheme of NATIVE_AUDIO_SCHEMES) {
-    const prefix = `${scheme}://`
-    if (!trimmed.toLowerCase().startsWith(prefix)) continue
-    const location = parseNativeDictionaryResourceLocation(trimmed, scheme)
+  const payload = trimmed.slice(separator + 3)
+  const slash = payload.indexOf('/')
+  // 只有首段是 Dictol 词典主机名时才尝试解析 URL，避免重复重写。
+  if (slash > 0 && parseDictionaryHostname(payload.slice(0, slash)) !== null) {
+    const location = parseScopedResourceUrl(trimmed, scheme)
     if (location) {
-      return location.resourcePath.split('/').map(encodeURIComponent).join('/')
+      return { url: value, encodedPath: encodeResourcePath(location.resourcePath) }
     }
-    return encodeNativeAudioPayload(trimmed.slice(prefix.length))
   }
 
-  return null
+  // 原始音源的首段也属于 MDD 资源路径，直接处理完整路径。
+  const path = decodeAudioPayload(payload)
+  if (!path) return { url: value, encodedPath: null }
+
+  const encodedPath = encodeResourcePath(path)
+  const url =
+    !dictionaryId || !parsePositiveSafeInteger(String(dictionaryId))
+      ? value
+      : `${scheme}://dictionary-${dictionaryId}.dictol/${encodedPath}`
+  return { encodedPath, url }
 }
 
-/** 把 `sound://` 之后的原始 payload 当作不透明资源路径：解码一次、校验后逐段编码。 */
-function encodeNativeAudioPayload(payload: string): string | null {
-  if (!payload) return null
+function encodeResourcePath(path: string): string {
+  return path.split('/').map(encodeURIComponent).join('/')
+}
+
+function decodeAudioPayload(payload: string): string | null {
+  // 裸百分号与已编码字符可以同时出现，只转义不构成 %HH 的百分号。
   let decoded: string
   try {
-    decoded = decodeURIComponent(payload)
+    decoded = decodeURIComponent(payload.replace(/%(?![0-9a-f]{2})/gi, '%25'))
   } catch {
+    // 非 UTF-8 字节仍按原始文件名处理。
     decoded = payload
   }
-
-  if (
-    decoded.includes('\\') ||
-    Array.from(decoded).some((character) => {
-      const codePoint = character.codePointAt(0) ?? 0
-      return codePoint <= 0x1f || codePoint === 0x7f
-    })
-  ) {
-    return null
-  }
-
-  const segments = decoded.split('/').filter(Boolean)
-  if (segments.length === 0 || segments.some((part) => part === '.' || part === '..')) {
-    return null
-  }
-  return segments.map(encodeURIComponent).join('/')
+  return normalizeResourcePath(decoded)
 }
 
 function parseDictionaryHostname(hostname: string): number | null {
@@ -302,6 +289,10 @@ function decodeResourcePath(pathname: string): string | null {
     return null
   }
 
+  return normalizeResourcePath(decoded)
+}
+
+function normalizeResourcePath(decoded: string): string | null {
   if (
     decoded.includes('\\') ||
     Array.from(decoded).some((character) => {
@@ -323,4 +314,50 @@ function parseUrl(value: string): URL | null {
   } catch {
     return null
   }
+}
+
+export type EntryRewriteTarget = 'electron' | 'web'
+const CSS_TRANSFORM_VERSION = '3'
+
+export function rewriteResourceHref(
+  href: string,
+  dictionaryId: number,
+  target: EntryRewriteTarget
+): string {
+  const trimmed = href.trim()
+  if (
+    !trimmed ||
+    trimmed.startsWith('#') ||
+    /^(?:https?:|data:|blob:|javascript:|mailto:|\/\/)/i.test(trimmed)
+  ) {
+    return href
+  }
+
+  const base = `${ENTRY_SCHEME}://dictionary-${dictionaryId}.dictol/`
+  let resource = trimmed
+  // file:（含 file:// 与无双斜杠写法）和相对路径引用的外联样式都需要聚合作用域标记。
+  if (/^file:/i.test(trimmed)) {
+    const fullPath = parseUnscopedResourcePath(trimmed, 'file', true)
+    if (!fullPath) return href
+    resource = base + fullPath
+  }
+
+  try {
+    const url = new URL(resource, base)
+    if (url.pathname.toLowerCase().endsWith('.css')) {
+      markAggregateCss(url.searchParams, target)
+    }
+    if (target === 'web') {
+      const relativePath = url.pathname.replace(/^\/+/, '')
+      return `/api/dict/${dictionaryId}/${relativePath}${url.search}${url.hash}`
+    }
+    return `${url.protocol}//${url.host}${url.pathname}${url.search}${url.hash}`
+  } catch {
+    return href
+  }
+}
+
+export function markAggregateCss(query: URLSearchParams, target: EntryRewriteTarget): void {
+  query.set('dictol-aggregate', '1')
+  query.set(target === 'web' ? 'v' : 'dictol-css', CSS_TRANSFORM_VERSION)
 }

@@ -3,6 +3,8 @@
 - 完成日期：2026-12-16
 - 分支：`fix/dictionary-audio-playback`（PR #15）
 
+后续的音源解析与模块调整见[词典释义 HTML 重写管线](2026-12-18-entry-rewrite-pipeline.md)。
+
 ## 根因
 
 `sound://` 后整段是 MDD 里的资源路径（如 `sound://hwd/bre/2/x.mp3` → MDD key `\hwd\bre\2\x.mp3`），
@@ -26,7 +28,6 @@
     复用既有资源解析路径）。payload 当作不透明资源路径：先 `decodeURIComponent` 一次，
     校验后逐段 `encodeURIComponent` 放入 path，不再经过 URL 解析取路径。`:`、`@`、`#`、`?`、
     大写、空格与非 ASCII 字符都由构造保证原样往返。
-  - 新增 `encodeNativeDictionaryAudioResourcePath()`：供聚合模式（尤其 web 目标）复用同一套编码。
   - 幂等：已经带有 `dictionary-N.dictol` 的链接原样返回。
 - `src/main/html-rewritter.ts`：单词典 `processEntryContent` 对 `a/area` 的 `href` 与
   `audio/source/video` 的 `src` 应用上述归一化。

@@ -13,11 +13,10 @@ import {
   parseDictionaryEntryUrl,
   parseDictionaryAssetUrl,
   parseDictionaryIdFromReferrer,
-  parseNativeDictionaryResourceLocation,
-  parseNativeDictionaryResourcePath
+  parseScopedResourceUrl,
+  parseUnscopedResourcePath
 } from './dictionary-entry-url'
 import { createEntryDocument } from './entry-document'
-import { processEntryContent } from './html-rewritter'
 import {
   DICTIONARY_SESSION_PARTITION,
   DICTOL_ASSET_SCHEME,
@@ -29,7 +28,8 @@ import {
   ENTRY_SCHEME
 } from './entry-assets'
 import { loadDictionaryResource } from './resource-protocol'
-import { createConcatenatedEntryDocument, rewriteDictionaryCss } from './concatenated-entry'
+import { createConcatenatedEntryDocument } from './aggregate-entry-rewriter'
+import { rewriteDictionaryCss } from './entry-css-rewriter'
 import {
   bytesResponse as buildBytesResponse,
   stringResponse,
@@ -282,11 +282,12 @@ export class DictionaryResourceProtocolHandlers {
     try {
       const referrerDictionaryId = parseDictionaryIdFromReferrer(request.referrer)
       const contextDictionaryId = parseDictionaryIdHeader(request.headers.get(DICTIONARY_ID_HEADER))
-      const nativeResource = parseNativeDictionaryResourceLocation(request.url, scheme)
+      // URL 未绑定词典时，由来源页面或请求头提供词典 ID。
+      const scopedResource = parseScopedResourceUrl(request.url, scheme)
       if (
-        nativeResource?.dictionaryId !== undefined &&
-        ((referrerDictionaryId !== null && referrerDictionaryId !== nativeResource.dictionaryId) ||
-          (contextDictionaryId !== null && contextDictionaryId !== nativeResource.dictionaryId))
+        scopedResource?.dictionaryId !== undefined &&
+        ((referrerDictionaryId !== null && referrerDictionaryId !== scopedResource.dictionaryId) ||
+          (contextDictionaryId !== null && contextDictionaryId !== scopedResource.dictionaryId))
       ) {
         return textResponse('Dictionary resource context mismatch', 400)
       }
@@ -298,9 +299,9 @@ export class DictionaryResourceProtocolHandlers {
         return textResponse('Dictionary resource context mismatch', 400)
       }
       const dictionaryId =
-        nativeResource?.dictionaryId ?? referrerDictionaryId ?? contextDictionaryId
+        scopedResource?.dictionaryId ?? referrerDictionaryId ?? contextDictionaryId
       const resourcePath =
-        nativeResource?.resourcePath ?? parseNativeDictionaryResourcePath(request.url, scheme)
+        scopedResource?.resourcePath ?? parseUnscopedResourcePath(request.url, scheme)
       if (dictionaryId === null || !resourcePath) {
         return textResponse('Invalid dictionary resource request', 400)
       }
@@ -366,10 +367,9 @@ export class DictionaryResourceProtocolHandlers {
     }
 
     const isPreview = new URL(request.url).searchParams.get('preview') === '1'
-    const entryContent = processEntryContent(entry.html, Number(entry.dictionaryId))
     const response = stringResponse(
       request,
-      createEntryDocument(entryContent, entry.dictionaryId, dictionary.customCss, {
+      createEntryDocument(entry.html, entry.dictionaryId, dictionary.customCss, {
         includeContextMenu: !isPreview,
         includeCustomCss: !isPreview
       }),

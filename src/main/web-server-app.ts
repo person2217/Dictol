@@ -7,7 +7,8 @@ import { readFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
-import { createConcatenatedEntryDocument, rewriteDictionaryCss } from './concatenated-entry'
+import { createConcatenatedEntryDocument } from './aggregate-entry-rewriter'
+import { rewriteDictionaryCss } from './entry-css-rewriter'
 import { openReadonlyDrizzleDB, type DictolDatabase, type SqliteDatabase } from './db/drizzle'
 import {
   dictionary,

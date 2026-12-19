@@ -14,7 +14,8 @@ async function loadModules() {
       contents: [
         "export { parseWebServerConfigInput, DEFAULT_WEB_SERVER_CONFIG } from './src/shared/web-server'",
         "export { AppConfigStore } from './src/main/app-config'",
-        "export { createConcatenatedEntryDocument, rewriteDictionaryCss } from './src/main/concatenated-entry'",
+        "export { createConcatenatedEntryDocument } from './src/main/aggregate-entry-rewriter'",
+        "export { rewriteDictionaryCss } from './src/main/entry-css-rewriter'",
         "export { createWebEntryDocument } from './src/main/entry-document'",
         "export { isLocalCompanionPath } from './src/main/local-companion'",
         "export { createWebDictionaryApp } from './src/main/web-server-app'"
@@ -326,7 +327,7 @@ test('concatenated-entry web target rewrites CSS, media, sound://, file://, and 
     { target: 'web' }
   )
 
-  assert.match(html, /href="\/api\/dict\/7\/oald\.css\?dictol-aggregate=1&amp;v=2"/)
+  assert.match(html, /href="\/api\/dict\/7\/oald\.css\?dictol-aggregate=1&amp;v=3"/)
   assert.match(html, /src="\/api\/dict\/7\/pics\/bird\.png"/)
   assert.match(html, /href="\/api\/dict\/7\/uk\/wren\.mp3"/)
   assert.match(html, /data-dictol-audio="1"/)
@@ -351,8 +352,8 @@ test('concatenated-entry web target rewrites CSS, media, sound://, file://, and 
     7,
     { target: 'web' }
   )
-  assert.match(scopedExternal, /sub\.css\?dictol-aggregate=1&v=2/)
-  assert.match(scopedExternal, /\.dictol-dictionary-7/)
+  assert.match(scopedExternal, /sub\.css\?dictol-aggregate=1&v=3/)
+  assert.match(scopedExternal, /\.dictol-body-7 \.title/)
 
   const viewportCssInput = `
     .wrap { min-height: 100vh; max-height: calc(100dvh - 20px); padding: 2svh 4vmin; width: 50vmax; }
