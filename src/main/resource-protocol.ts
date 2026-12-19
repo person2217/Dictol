@@ -1,8 +1,6 @@
-import { readFile } from 'node:fs/promises'
-import { resolve, sep } from 'node:path'
-
 import { getAppRunTime } from './app-runtime'
 import { getMimeType } from './http-resource-response'
+import { readLocalCompanion } from './local-companion'
 
 const MDD_FILE_CACHE_THRESHOLD = 20n * 1024n
 
@@ -76,17 +74,4 @@ export async function loadDictionaryResource(
     }
   }
   return { bytes: extracted, mimeType, source: 'mdd' }
-}
-
-async function readLocalCompanion(directory: string, resourcePath: string): Promise<Buffer | null> {
-  const root = resolve(directory)
-  const target = resolve(root, ...resourcePath.split('/'))
-  if (target !== root && !target.startsWith(`${root}${sep}`)) return null
-
-  try {
-    return await readFile(target)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-    throw error
-  }
 }

@@ -19,6 +19,7 @@ import {
 import { DidxQueryService, withDidxAbortSignal } from './didx-query-service'
 import { createWebEntryDocument } from './entry-document'
 import { bytesResponse, getMimeType, stringResponse, textResponse } from './http-resource-response'
+import { readLocalCompanion } from './local-companion'
 import { MdictResourceFiles } from './mdict-resource-files'
 import { ResourceCache } from './resource-cache'
 
@@ -762,20 +763,6 @@ function loadStartupCatalog(
   }
 
   return catalog
-}
-
-async function readLocalCompanion(directory: string, resourcePath: string): Promise<Buffer | null> {
-  const root = resolve(directory)
-  const target = resolve(root, ...resourcePath.split('/'))
-  if (target !== root && !target.startsWith(`${root}${sep}`)) return null
-
-  try {
-    return await readFile(target)
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    if (code === 'ENOENT' || code === 'EISDIR') return null
-    throw error
-  }
 }
 
 async function serveRendererStatic(
